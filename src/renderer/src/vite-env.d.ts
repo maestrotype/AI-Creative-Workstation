@@ -721,6 +721,38 @@ interface Window {
     openPath: (filePath: string) => Promise<boolean>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<boolean>;
+
+    // ── Content Packer ────────────────────────────────────────────────
+    packerPickVideo: () => Promise<string | null>;
+    packerProbe: (videoPath: string) => Promise<{
+      duration_sec: number;
+      size_mb: number;
+      whisper_available: boolean;
+      llm_provider: string | null;
+      ffmpeg_available: boolean;
+    }>;
+    packerRun: (opts: {
+      video_path: string;
+      platforms: string[];
+      clip_count: number;
+      output_dir?: string;
+    }) => Promise<{ ok: boolean; msg: string }>;
+    packerStatus: () => Promise<{
+      active: boolean;
+      stage: string;
+      percent: number;
+      msg: string;
+      pack_dir: string | null;
+      clip_count: number;
+      llm_provider: string | null;
+      covers: string[];
+      captions_path: string | null;
+      error: string | null;
+      eta_sec: number;
+    }>;
+    packerCancel: () => Promise<{ ok: boolean }>;
+    packerOpenResult: (dir: string) => Promise<string>;
+    packerReadCaptions: (filePath: string) => Promise<string | null>;
     onModelsUpdated: (callback: () => void) => (() => void);
     onEngineStatus: (callback: (data: { status: string; detail: string }) => void) => (() => void);
     onDownloadProgress: (callback: (data: {

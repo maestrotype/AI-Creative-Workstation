@@ -398,6 +398,42 @@ const api = {
   openPath: (filePath: string) => ipcRenderer.invoke('open-path', filePath),
   getSetting: (key: string) => ipcRenderer.invoke('get-setting', key),
   setSetting: (key: string, value: string) => ipcRenderer.invoke('set-setting', key, value),
+
+  // ── Content Packer ──────────────────────────────────────────────────────
+  packerPickVideo: () =>
+    ipcRenderer.invoke('packer:pick-video') as Promise<string | null>,
+  packerProbe: (videoPath: string) =>
+    ipcRenderer.invoke('packer:probe', videoPath) as Promise<{
+      duration_sec: number;
+      size_mb: number;
+      whisper_available: boolean;
+      llm_provider: string | null;
+      ffmpeg_available: boolean;
+    }>,
+  packerRun: (opts: {
+    video_path: string;
+    platforms: string[];
+    clip_count: number;
+    output_dir?: string;
+  }) => ipcRenderer.invoke('packer:run', opts) as Promise<{ ok: boolean; msg: string }>,
+  packerStatus: () =>
+    ipcRenderer.invoke('packer:status') as Promise<{
+      active: boolean;
+      stage: string;
+      percent: number;
+      msg: string;
+      pack_dir: string | null;
+      clip_count: number;
+      llm_provider: string | null;
+      error: string | null;
+      eta_sec: number;
+    }>,
+  packerCancel: () =>
+    ipcRenderer.invoke('packer:cancel') as Promise<{ ok: boolean }>,
+  packerOpenResult: (dir: string) =>
+    ipcRenderer.invoke('packer:open-result', dir) as Promise<string>,
+  packerReadCaptions: (filePath: string) =>
+    ipcRenderer.invoke('packer:read-captions', filePath) as Promise<string | null>,
   onModelsUpdated: (callback: () => void) => {
     ipcRenderer.on('models-updated', callback);
     return () => { ipcRenderer.removeListener('models-updated', callback); };

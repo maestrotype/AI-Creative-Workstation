@@ -360,6 +360,92 @@
   color: #f0f1f5;
 }
 
+.modeTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.modeTab {
+  height: 2rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: #c8c8d0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.modeTab[data-on='true'] {
+  border-color: #c4a15a;
+  color: #f4efe4;
+  background: rgba(196, 161, 90, 0.16);
+}
+
+.spokenLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9a9aaa;
+}
+
+.spokenInput {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 3.2rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.25);
+  color: #f2f2f4;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 8px 10px;
+  font-family: inherit;
+}
+
+.resRow {
+  display: flex;
+  gap: 6px;
+}
+
+.resChip {
+  min-width: 4.2rem;
+  height: 2rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: #d0d0d6;
+  cursor: default;
+}
+
+.resChip[data-on='true'] {
+  background: #f4f4f5;
+  color: #111;
+  border-color: #f4f4f5;
+}
+
+.resChip:disabled:not([data-on='true']) {
+  opacity: 0.4;
+}
+
+.durationSlider {
+  width: 100%;
+  accent-color: #7aa2ff;
+}
+
+.costLine {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: #9a9aaa;
+}
+
 .aspectSelector {
   display: flex;
   gap: 4px;

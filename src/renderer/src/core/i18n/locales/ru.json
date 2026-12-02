@@ -188,6 +188,7 @@
     "btn_download_image": "Скачать фото",
     "btn_download_video_file": "Скачать клип",
     "btn_add_to_film": "В фильм",
+    "btn_open_voice": "В монтаж — заменить голос",
     "btn_open_film": "Открыть фильм",
     "added_to_film": "Клип в фильме «{{name}}».",
     "btn_make_clip": "ИИ-видео",

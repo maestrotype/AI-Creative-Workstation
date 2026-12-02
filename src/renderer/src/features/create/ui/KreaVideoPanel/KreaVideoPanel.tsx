@@ -10,6 +10,7 @@ import {
 import type { ReferenceImage } from '../../../../shared/ui/IntentInput/IntentInput';
 import { videoToFrame } from '../../../../shared/ui/IntentInput/IntentInput';
 import type { GenerationFormat } from '../../api/generationApi';
+import type { VideoShotMode } from '../../store/createStore';
 import { toAssetUrl } from '../../../video/model/directorMedia';
 import styles from './KreaVideoPanel.module.css';
 
@@ -24,6 +25,10 @@ interface KreaVideoPanelProps {
   onDurationChange: (duration: number) => void;
   format: GenerationFormat;
   onFormatChange: (format: GenerationFormat) => void;
+  shotMode: VideoShotMode;
+  onShotModeChange: (mode: VideoShotMode) => void;
+  spokenLine: string;
+  onSpokenLineChange: (line: string) => void;
   onGenerate: () => void;
   canGenerate: boolean;
   readyModelIds: readonly string[];
@@ -135,6 +140,10 @@ export function KreaVideoPanel({
   onDurationChange,
   format,
   onFormatChange,
+  shotMode,
+  onShotModeChange,
+  spokenLine,
+  onSpokenLineChange,
   onGenerate,
   canGenerate,
   readyModelIds,
@@ -159,13 +168,14 @@ export function KreaVideoPanel({
   );
 
   const filteredModels = useMemo(() => {
-    let list = [...VIDEO_PROVIDERS].filter((p) => p.capability === 'IMAGE_TO_VIDEO');
+    const capability = shotMode === 'text' ? 'TEXT_TO_VIDEO' : 'IMAGE_TO_VIDEO';
+    let list = [...VIDEO_PROVIDERS].filter((p) => p.capability === capability);
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter((p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
     }
     return sortProviders(list, sortKey);
-  }, [search, sortKey]);
+  }, [search, sortKey, shotMode]);
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -178,6 +188,13 @@ export function KreaVideoPanel({
     window.addEventListener('mousedown', onClick);
     return () => window.removeEventListener('mousedown', onClick);
   }, [modelMenuOpen]);
+
+  useEffect(() => {
+    const capability = shotMode === 'text' ? 'TEXT_TO_VIDEO' : 'IMAGE_TO_VIDEO';
+    if (activeSpec.capability === capability) return;
+    const next = VIDEO_PROVIDERS.find((p) => p.capability === capability && !isCudaOnlyLocal(p.id));
+    if (next) onModelChange(next.id);
+  }, [shotMode, activeSpec.capability, activeSpec.id, onModelChange]);
 
   // If a previous session left Hunyuan/CogVideo selected, fall back to Wan on Mac.
   useEffect(() => {
@@ -423,12 +440,8 @@ export function KreaVideoPanel({
     }
   };
 
-  // Duration stepping
   const minDur = activeSpec.minDurationSec ?? 2;
   const maxDur = activeSpec.maxDurationSec ?? 15;
-  const adjustDuration = (delta: number) => {
-    onDurationChange(Math.min(maxDur, Math.max(minDur, durationSec + delta)));
-  };
 
   const heroRef = referenceImages[0];
   const heroImage = heroRef?.kind === 'video'
@@ -476,14 +489,24 @@ export function KreaVideoPanel({
 
       {/* ── Right Area: Krea.ai Control Panel ───────────────────────── */}
       <div className={styles.kreaPanel}>
-        {/* Mode Card */}
-        <div className={styles.clickableCard}>
-          <div className={styles.cardIconBox}>🎬</div>
-          <div className={styles.cardMeta}>
-            <div className={styles.cardSublabel}>Mode</div>
-            <div className={styles.cardValue}>Generate Video</div>
-          </div>
-          <span className={styles.cardChevron}>›</span>
+        <div className={styles.modeTabs} role="tablist" aria-label="Как собрать кадр">
+          {([
+            ['reference', 'Референс'],
+            ['image', 'Картинка'],
+            ['text', 'Текст'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              className={styles.modeTab}
+              data-on={shotMode === id || undefined}
+              aria-selected={shotMode === id}
+              onClick={() => onShotModeChange(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {/* Model Card (Clickable to open popover) */}
@@ -736,36 +759,62 @@ export function KreaVideoPanel({
             className={styles.promptTextarea}
             value={prompt}
             onChange={(e) => onPromptChange(e.target.value)}
-            placeholder="Очисти от мусора. Интегрируй лицо на скрине в персонажа Шарикова который сидит по центру"
+            placeholder={shotMode === 'text'
+              ? 'Что происходит в кадре: кто, где, какое движение'
+              : 'Движение кадра. Референс можно упомянуть как @Image1'}
           />
+          <label className={styles.spokenLabel}>
+            Реплика
+            <textarea
+              className={styles.spokenInput}
+              value={spokenLine}
+              onChange={(e) => onSpokenLineChange(e.target.value)}
+              placeholder="Что персонаж говорит. После ролика эти слова можно сказать своим голосом в монтаже."
+              rows={2}
+            />
+          </label>
+        </div>
+
+        <div className={styles.panelCard}>
+          <div className={styles.cardHeader}>
+            <span className={styles.cardLabel}>Разрешение</span>
+          </div>
+          <div className={styles.resRow}>
+            {(['480p', '720p', '1080p'] as const).map((tier) => {
+              const modelTier = activeSpec.resolution.toLowerCase();
+              const selected = modelTier.startsWith(tier.slice(0, 3)) || modelTier === tier;
+              return (
+                <button
+                  key={tier}
+                  type="button"
+                  className={styles.resChip}
+                  data-on={selected || undefined}
+                  disabled={!selected}
+                  title={selected ? 'Это разрешение выбранной модели' : `${activeSpec.name} отдаёт ${activeSpec.resolution}`}
+                >
+                  {tier}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Controls Row: Duration & Aspect Ratio */}
         <div className={styles.controlsRow}>
-          {/* Duration Card */}
           <div className={styles.panelCard}>
             <div className={styles.cardHeader}>
-              <span className={styles.cardLabel}>Duration</span>
+              <span className={styles.cardLabel}>Длина</span>
+              <span className={styles.stepperValue}>{durationSec.toFixed(0)} с</span>
             </div>
-            <div className={styles.stepper}>
-              <button
-                type="button"
-                className={styles.stepperBtn}
-                onClick={() => adjustDuration(-1)}
-                disabled={durationSec <= minDur}
-              >
-                −
-              </button>
-              <span className={styles.stepperValue}>{durationSec}s</span>
-              <button
-                type="button"
-                className={styles.stepperBtn}
-                onClick={() => adjustDuration(1)}
-                disabled={durationSec >= maxDur}
-              >
-                +
-              </button>
-            </div>
+            <input
+              className={styles.durationSlider}
+              type="range"
+              min={minDur}
+              max={maxDur}
+              step={1}
+              value={Math.min(maxDur, Math.max(minDur, durationSec))}
+              onChange={(e) => onDurationChange(Number(e.target.value))}
+            />
           </div>
 
           {/* Aspect Ratio Card */}
@@ -774,7 +823,11 @@ export function KreaVideoPanel({
               <span className={styles.cardLabel}>Aspect ratio</span>
             </div>
             <div className={styles.aspectSelector}>
-              {(['wide', 'square', 'portrait'] as GenerationFormat[]).map((fmt) => (
+              {([
+                ['wide', '16:9'],
+                ['portrait', '9:16'],
+                ['square', '1:1'],
+              ] as const).map(([fmt, label]) => (
                 <button
                   key={fmt}
                   type="button"
@@ -782,7 +835,7 @@ export function KreaVideoPanel({
                   data-selected={format === fmt}
                   onClick={() => onFormatChange(fmt)}
                 >
-                  {fmt === 'wide' ? '16:9' : fmt === 'square' ? '1:1' : '9:16'}
+                  {label}
                 </button>
               ))}
             </div>
@@ -804,9 +857,15 @@ export function KreaVideoPanel({
           }}
           disabled={!canGenerate || attachBusy}
         >
-          <span>{attachBusy ? 'Файл…' : 'Generate'}</span>
+          <span>{attachBusy ? 'Файл…' : 'Сгенерировать'}</span>
           <span className={styles.generateArrow}>↑</span>
         </button>
+        <p className={styles.costLine}>
+          {activeSpec.pricePerSec > 0
+            ? `Облако · около $${(activeSpec.pricePerSec * durationSec).toFixed(2)} за ${durationSec.toFixed(0)} с`
+            : 'Локальная модель · без оплаты'}
+          {spokenLine.trim() ? ' · реплика уйдёт в монтаж для своего голоса' : ''}
+        </p>
       </div>
 
       {/* ── API Key Input Modal ────────────────────────────────────── */}

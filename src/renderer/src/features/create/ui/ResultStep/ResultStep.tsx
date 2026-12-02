@@ -6,6 +6,7 @@ import { useCreateStore } from '../../store/createStore';
 import { useHomeStore } from '../../../home/store/homeStore';
 import { filePathFromAssetUrl, useWorkspaceBridgeStore } from '../../../studio/store/workspaceBridgeStore';
 import { attachGeneratedToFilm } from '../../../projects/model/attachToFilm';
+import { startProjectFromVideo } from '../../../projects/model/startVoiceover';
 import { isJobLikeId } from '../../model/resultStill';
 import { mediaMime, toAssetUrl } from '../../../video/model/directorMedia';
 import { DownloadIcon, ImageIcon, RefreshIcon, TrashIcon } from '../../../../shared/ui/icons';
@@ -86,6 +87,7 @@ export function ResultStep(): ReactNode {
   const result = useCreateStore((s) => s.result);
   const job = useCreateStore((s) => s.job);
   const prompt = useCreateStore((s) => s.prompt);
+  const spokenLine = useCreateStore((s) => s.spokenLine);
   const referenceImages = useCreateStore((s) => s.referenceImages);
   const tryVariation = useCreateStore((s) => s.tryVariation);
   const startOver = useCreateStore((s) => s.startOver);
@@ -355,14 +357,38 @@ export function ResultStep(): ReactNode {
         ) : null}
 
         {isVideoResult ? (
-          <button
-            type="button"
-            className={styles.actionButton}
-            disabled={filmBusy}
-            onClick={() => { void addToFilm(); }}
-          >
-            {t('create.btn_add_to_film')}
-          </button>
+          <>
+            <button
+              type="button"
+              className={cx(styles.actionButton, styles.primaryAction)}
+              disabled={filmBusy || !resultPath}
+              onClick={() => {
+                if (!resultPath) return;
+                setFilmBusy(true);
+                setFilmStatus(null);
+                void startProjectFromVideo(resultPath, {
+                  untitled: t('projects.untitled'),
+                  chapterTitle: t('projects.imported_video_chapter'),
+                  voice: true,
+                  brief: spokenLine.trim() || displayPrompt,
+                }).then((href) => {
+                  navigate(href);
+                }).catch((err: unknown) => {
+                  setFilmStatus(err instanceof Error ? err.message : String(err));
+                }).finally(() => setFilmBusy(false));
+              }}
+            >
+              {t('create.btn_open_voice')}
+            </button>
+            <button
+              type="button"
+              className={styles.actionButton}
+              disabled={filmBusy}
+              onClick={() => { void addToFilm(); }}
+            >
+              {t('create.btn_add_to_film')}
+            </button>
+          </>
         ) : (
           <button
             type="button"

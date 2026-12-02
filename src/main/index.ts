@@ -2794,6 +2794,96 @@ function setupIpc() {
     }
     return true;
   });
+
+  // ── Content Packer ──────────────────────────────────────────────────────
+
+  /** Open a native file-picker and return the chosen video path (or null). */
+  ipcMain.handle('packer:pick-video', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Выберите видео',
+      properties: ['openFile'],
+      filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'] }],
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+
+  /** Probe a video file: duration, capabilities, LLM availability. */
+  ipcMain.handle('packer:probe', async (_, videoPath: string) => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) throw new Error(ready.error ?? 'Sidecar unavailable');
+    const res = await net.fetch(`${SIDECAR_URL}/api/packer/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ video_path: videoPath }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(body || `HTTP ${res.status}`);
+    }
+    return res.json();
+  });
+
+  /** Start the packer pipeline. Returns immediately; poll packer:status for progress. */
+  ipcMain.handle('packer:run', async (_, opts: {
+    video_path: string;
+    platforms: string[];
+    clip_count: number;
+    output_dir?: string;
+  }) => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) throw new Error(ready.error ?? 'Sidecar unavailable');
+    const res = await net.fetch(`${SIDECAR_URL}/api/packer/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(body || `HTTP ${res.status}`);
+    }
+    return res.json();
+  });
+
+  /** Poll current packer job state. */
+  ipcMain.handle('packer:status', async () => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) return { active: false, stage: 'idle', percent: 0, msg: '', error: ready.error };
+    try {
+      const res = await net.fetch(`${SIDECAR_URL}/api/packer/status`, {
+        signal: AbortSignal.timeout(4_000),
+      });
+      return res.json();
+    } catch {
+      return { active: false, stage: 'idle', percent: 0, msg: '', error: 'unreachable' };
+    }
+  });
+
+  /** Cancel the running packer job. */
+  ipcMain.handle('packer:cancel', async () => {
+    try {
+      const res = await net.fetch(`${SIDECAR_URL}/api/packer/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(4_000),
+      });
+      return res.json();
+    } catch {
+      return { ok: false };
+    }
+  });
+
+  /** Open a finished pack folder in Finder / Explorer. */
+  ipcMain.handle('packer:open-result', async (_, dir: string) => {
+    return shell.openPath(dir);
+  });
+
+  ipcMain.handle('packer:read-captions', async (_, filePath: string) => {
+    if (!filePath || !existsSync(filePath)) return null;
+    return readFileSync(filePath, 'utf-8');
+  });
 }
 
 function setupDownload(db: ReturnType<typeof getDb>, model: any): boolean {

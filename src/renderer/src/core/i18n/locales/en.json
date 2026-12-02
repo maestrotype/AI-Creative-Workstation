@@ -188,6 +188,7 @@
     "btn_download_image": "Download image",
     "btn_download_video_file": "Download clip",
     "btn_add_to_film": "Add to Film",
+    "btn_open_voice": "Open in edit — replace the voice",
     "btn_open_film": "Open film",
     "added_to_film": "Clip is in film “{{name}}”.",
     "btn_make_clip": "AI Video",

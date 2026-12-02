@@ -38,6 +38,8 @@ import {
 
 export type CreateStep = 'intent' | 'generating' | 'result' | 'error';
 export type CreateMedium = 'image' | 'video' | 'animate';
+/** How a video shot is started. Text needs no still; the other two use a reference. */
+export type VideoShotMode = 'reference' | 'image' | 'text';
 
 /** Error shown on ErrorStep. */
 export interface GenerationErrorState {
@@ -56,12 +58,18 @@ interface CreateState {
   format: GenerationFormat;
   style: GenerationStyle;
   referenceImages: ReferenceImage[];
+  videoDurationSec: number;
+  spokenLine: string;
+  videoShotMode: VideoShotMode;
   setPrompt: (prompt: string) => void;
   setMedium: (medium: CreateMedium) => void;
   setJob: (job: CreateJob) => void;
   setFormat: (format: GenerationFormat) => void;
   setStyle: (style: GenerationStyle) => void;
   setReferenceImages: (images: ReferenceImage[]) => void;
+  setVideoDurationSec: (sec: number) => void;
+  setSpokenLine: (line: string) => void;
+  setVideoShotMode: (mode: VideoShotMode) => void;
 
   /* ── Generating step ─────────────────────────────────────────── */
   generationProgress: GenerationProgress | null;
@@ -96,7 +104,7 @@ interface CreateState {
 
 const INITIAL: Pick<
   CreateState,
-  'step' | 'prompt' | 'medium' | 'job' | 'format' | 'style' | 'referenceImages' | 'generationProgress' | 'cancel' | 'result' | 'error' | 'clipStillPath'
+  'step' | 'prompt' | 'medium' | 'job' | 'format' | 'style' | 'referenceImages' | 'videoDurationSec' | 'spokenLine' | 'videoShotMode' | 'generationProgress' | 'cancel' | 'result' | 'error' | 'clipStillPath'
 > = {
   step: 'intent',
   prompt: '',
@@ -105,6 +113,9 @@ const INITIAL: Pick<
   format: 'wide',
   style: 'subtle',
   referenceImages: [],
+  videoDurationSec: 5,
+  spokenLine: '',
+  videoShotMode: 'reference',
   generationProgress: null,
   cancel: null,
   result: null,
@@ -131,13 +142,22 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
   setFormat: (format) => set({ format }),
   setStyle: (style) => set({ style }),
   setReferenceImages: (images) => set({ referenceImages: images }),
+  setVideoDurationSec: (videoDurationSec) => set({ videoDurationSec }),
+  setSpokenLine: (spokenLine) => set({ spokenLine }),
+  setVideoShotMode: (videoShotMode) => set({ videoShotMode }),
 
   /* ── Generation ─────────────────────────────────────────────── */
   startGeneration: (stillPath, modelId) => {
     const state = get();
-    const { format, style, job, medium, referenceImages, onResultReady } = state;
-    const videoMode = modeForMedium(medium);
+    const { format, style, job, medium, referenceImages, onResultReady, videoDurationSec, spokenLine, videoShotMode } = state;
+    const videoMode = videoShotMode === 'text' && medium === 'video'
+      ? 't2v'
+      : modeForMedium(medium);
     let prompt = state.prompt.trim();
+    const line = spokenLine.trim();
+    if ((medium === 'video' || medium === 'animate') && line && !prompt.includes(line)) {
+      prompt = [prompt, `Говорит: «${line}»`].filter(Boolean).join('\n');
+    }
     if (!prompt) {
       if (videoMode) {
         prompt = promptForVideoAction(
@@ -175,10 +195,11 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
         {
           prompt,
           format,
-          imagePath: still.path,
-          imageDataUrl: still.path ? undefined : still.dataUrl,
+          imagePath: videoMode === 't2v' ? undefined : still.path,
+          imageDataUrl: videoMode === 't2v' || still.path ? undefined : still.dataUrl,
           mode: videoMode,
           modelId: modelId || undefined,
+          durationSec: Math.max(1, videoDurationSec || 5),
         },
         (generationProgress) => set({ generationProgress }),
       )

@@ -39,13 +39,18 @@ export function IntentStep(): ReactNode {
   const setStyle = useCreateStore((s) => s.setStyle);
   const referenceImages = useCreateStore((s) => s.referenceImages);
   const setReferenceImages = useCreateStore((s) => s.setReferenceImages);
+  const videoDurationSec = useCreateStore((s) => s.videoDurationSec);
+  const setVideoDurationSec = useCreateStore((s) => s.setVideoDurationSec);
+  const spokenLine = useCreateStore((s) => s.spokenLine);
+  const setSpokenLine = useCreateStore((s) => s.setSpokenLine);
+  const videoShotMode = useCreateStore((s) => s.videoShotMode);
+  const setVideoShotMode = useCreateStore((s) => s.setVideoShotMode);
   const startGeneration = useCreateStore((s) => s.startGeneration);
   const [readyModels, setReadyModels] = useState<ReadyModel[]>([]);
   const [activeModelId, setActiveModelId] = useState<string>('');
   const [engineStatus, setEngineStatus] = useState<'ready' | 'starting' | 'error' | 'stopped'>('starting');
   const [engineRestarting, setEngineRestarting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [durationSec, setDurationSec] = useState(5);
 
   const refreshEngine = async () => {
     if (!window.api?.getEngineStatus) {
@@ -166,8 +171,8 @@ export function IntentStep(): ReactNode {
     setPickerOpen(false);
   };
 
-  const hasStill = referenceImages.some((ref) => ref.kind !== 'video' && (ref.sourcePath || ref.dataUrl));
-  const needsStill = medium !== 'image';
+  const hasStill = referenceImages.some((ref) => ref.sourcePath || ref.dataUrl);
+  const needsStill = medium === 'animate' || (medium === 'video' && videoShotMode !== 'text');
   const engineReady = engineStatus === 'ready';
   const canCreate = prompt.trim().length > 0 && Boolean(activeModelId) && (!needsStill || hasStill) && engineReady;
   const titleKey = medium === 'video'
@@ -275,10 +280,14 @@ export function IntentStep(): ReactNode {
           onModelChange={handleModelSelect}
           referenceImages={referenceImages}
           onReferencesChange={setReferenceImages}
-          durationSec={durationSec}
-          onDurationChange={setDurationSec}
+          durationSec={videoDurationSec}
+          onDurationChange={setVideoDurationSec}
           format={format}
           onFormatChange={setFormat}
+          shotMode={videoShotMode}
+          onShotModeChange={setVideoShotMode}
+          spokenLine={spokenLine}
+          onSpokenLineChange={setSpokenLine}
           onGenerate={() => { if (canCreate) startGeneration(undefined, activeModelId || undefined); }}
           canGenerate={canCreate}
           readyModelIds={readyModelIds}

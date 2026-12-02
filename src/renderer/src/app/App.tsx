@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useState } from 'react';
 import { RouterProvider, createBrowserRouter } from 'react-router-dom';
 
 import { Shell } from './layouts/Shell/Shell';
@@ -11,6 +12,17 @@ import { StudioPage } from '../features/studio/ui/StudioPage';
 import { SettingsPage } from '../features/settings/ui/SettingsPage';
 import { ThreeDPage } from '../features/threed/ui/ThreeDPage';
 import { VideoPage } from '../features/video/ui/VideoPage';
+import { PackerApp } from '../modes/packer/PackerApp';
+
+type AppMode = 'packer' | 'studio';
+
+function getInitialMode(): AppMode {
+  try {
+    const stored = localStorage.getItem('app-mode');
+    if (stored === 'studio' || stored === 'packer') return stored;
+  } catch { /* ignore */ }
+  return 'packer';
+}
 
 const router = createBrowserRouter([
   {
@@ -33,8 +45,20 @@ const router = createBrowserRouter([
 /**
  * Application root.
  *
- * Configures the router and application-wide providers.
+ * Renders either the simplified Content Packer or the full Creative Studio.
+ * The choice is persisted in localStorage so it survives reloads.
  */
 export function App(): ReactElement {
+  const [mode, setMode] = useState<AppMode>(getInitialMode);
+
+  const switchMode = (next: AppMode) => {
+    try { localStorage.setItem('app-mode', next); } catch { /* ignore */ }
+    setMode(next);
+  };
+
+  if (mode === 'packer') {
+    return <PackerApp onSwitchToStudio={() => switchMode('studio')} />;
+  }
+
   return <RouterProvider router={router} />;
 }
