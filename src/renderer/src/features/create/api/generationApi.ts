@@ -51,7 +51,7 @@ const VIDEO_PROGRESS_MESSAGES: readonly string[] = [
   'Reading the still…',
   'Planning motion…',
   'Drawing frames…',
-  'Encoding the clip…',
+  'Encoding the clip and adding speech…',
 ];
 
 export interface GenerationProgress {
@@ -260,6 +260,9 @@ export function runVideoGeneration(
         id: data.job_id,
         prompt: options.prompt,
         spokenLine: options.spokenLine?.trim() || undefined,
+        voiceApplied: data.voice_applied,
+        lipSyncMode: data.lip_sync_mode,
+        postWarnings: data.postgen_warnings,
         thumbnailUrl: assetUrl,
         createdAt: new Date().toISOString(),
         kind: 'video',

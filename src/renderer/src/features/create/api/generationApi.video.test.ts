@@ -15,6 +15,9 @@ describe('runVideoGeneration', () => {
       prompt_consumed: true,
       provider_id: 'wan',
       status: 'completed',
+      voice_applied: true,
+      lip_sync_mode: 'neural_local',
+      postgen_warnings: [],
     });
     vi.stubGlobal('window', { api: { generateVideo } });
 
@@ -30,5 +33,7 @@ describe('runVideoGeneration', () => {
       spoken_line: 'Я рада вас видеть',
     }));
     expect(result.spokenLine).toBe('Я рада вас видеть');
+    expect(result.voiceApplied).toBe(true);
+    expect(result.lipSyncMode).toBe('neural_local');
   });
 });

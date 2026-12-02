@@ -177,6 +177,9 @@ const api = {
   installVoiceEngine: () => ipcRenderer.invoke('install-voice-engine'),
   deleteVoiceEngine: () => ipcRenderer.invoke('delete-voice-engine'),
   getVoiceEngineStatus: () => ipcRenderer.invoke('get-voice-engine-status'),
+  installLipSyncEngine: () => ipcRenderer.invoke('install-lip-sync-engine'),
+  deleteLipSyncEngine: () => ipcRenderer.invoke('delete-lip-sync-engine'),
+  getLipSyncEngineStatus: () => ipcRenderer.invoke('get-lip-sync-engine-status'),
   installOllamaEngine: () => ipcRenderer.invoke('install-ollama-engine'),
   pullOllamaModel: (modelName: string) => ipcRenderer.invoke('pull-ollama-model', modelName),
   setOllamaActiveModel: (modelName: string) => ipcRenderer.invoke('set-ollama-active-model', modelName),
@@ -218,18 +221,29 @@ const api = {
     available: boolean;
     neural_available: boolean;
     modes: string[];
-    default_mode: 'mux_only';
+    default_mode: 'neural' | 'mux_only';
+    local?: {
+      supported: boolean;
+      engine: string;
+      backend: string;
+      packages_ready: boolean;
+      weights_ready: boolean;
+      neural_available: boolean;
+    };
   }>,
   lipSyncVideo: (payload: {
     video_path: string;
     audio_path: string;
     mode?: 'auto' | 'neural' | 'mux_only';
     output_name?: string;
+    emotion?: 'happy' | 'neutral' | 'angry' | 'sad' | 'surprise' | 'fear' | 'disgust' | 'contempt';
   }) => ipcRenderer.invoke('lip-sync-video', payload) as Promise<{
     status: 'completed' | 'degraded';
-    mode_used: 'mux_only';
+    mode_used: 'neural_local' | 'mux_only';
+    engine?: string;
     file_path: string;
     warnings: string[];
+    quality?: { lip_sync_applied: boolean; elapsed_sec?: number };
   }>,
   fitSpeechDuration: (payload: {
     file_path: string;
@@ -496,6 +510,23 @@ const api = {
     }) => callback(data);
     ipcRenderer.on('voice-engine-updated', handler);
     return () => { ipcRenderer.removeListener('voice-engine-updated', handler); };
+  },
+  onLipSyncEngineUpdated: (callback: (data: {
+    supported: boolean;
+    engine: string;
+    backend: string;
+    packages_ready: boolean;
+    weights_ready: boolean;
+    neural_available: boolean;
+    installing: boolean;
+    stage: string;
+    percent: number;
+    detail: string;
+    cache_path: string;
+  }) => void) => {
+    const handler = (_: unknown, data: Parameters<typeof callback>[0]) => callback(data);
+    ipcRenderer.on('lip-sync-engine-updated', handler);
+    return () => { ipcRenderer.removeListener('lip-sync-engine-updated', handler); };
   },
   onOllamaEngineUpdated: (callback: (data: {
     binary_found: boolean;

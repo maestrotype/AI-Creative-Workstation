@@ -2963,6 +2963,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         }> = [];
         const timingNotes: string[] = [];
         let placed = 0;
+        let lipSyncAudioPath: string | null = null;
         for (const row of batch.results) {
           if (row.skipped || !row.file_path) continue;
           const entry = voicedSegments[row.index];
@@ -3000,6 +3001,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           const plan = speechLockPlan(speechSec, windowSec);
           const spoken = segmentSpoken(entry.seg, narrationLang);
           await ingestAudioPathAt(playPath, startAt, spoken, speechSec);
+          if (singleTake) lipSyncAudioPath = playPath;
           speechUpdates.push({
             scriptIndex: entry.scriptIndex,
             speech_sec: speechSec,
@@ -3027,8 +3029,43 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           placed += 1;
         }
         if (!placed) throw new Error(t('video.vo_voice_apply_fail'));
+        let lipsSynchronized = false;
+        if (
+          script.meta.provider === 'known_line'
+          && lipSyncAudioPath
+          && window.api.lipSyncVideo
+        ) {
+          const sourceBinId = voiceoverRef.current.sourceBinId || hostClip?.binId || null;
+          const sourceBin = sourceBinId
+            ? binsRef.current.find((bin) => bin.id === sourceBinId)
+            : null;
+          const sourcePath = sourceBin?.path || voiceoverRef.current.sourcePath;
+          if (sourcePath) {
+            setVoiceoverApplyProgress({
+              current: placed,
+              total: placed + 1,
+              detail: t('video.vo_step_lips'),
+            });
+            const synced = await window.api.lipSyncVideo({
+              video_path: sourcePath,
+              audio_path: lipSyncAudioPath,
+              mode: 'auto',
+              output_name: `voice-${Date.now()}`,
+            });
+            if (synced.mode_used === 'neural_local' && synced.file_path) {
+              const nextPath = (await window.api.rememberDroppedMedia?.(synced.file_path)) || synced.file_path;
+              if (sourceBinId) {
+                setBins((prev) => prev.map((bin) => (
+                  bin.id === sourceBinId ? { ...bin, path: nextPath } : bin
+                )));
+              }
+              setVoiceover((prev) => ({ ...prev, sourcePath: nextPath }));
+              lipsSynchronized = true;
+            }
+          }
+        }
         if (script.meta.provider === 'known_line') {
-          timingNotes.push(t('video.vo_lips_not_synced'));
+          timingNotes.push(t(lipsSynchronized ? 'video.vo_lips_synced' : 'video.vo_lips_not_synced'));
         }
         setNarrationAlignNote(timingNotes.join(' '));
         setVoiceover((prev) => {

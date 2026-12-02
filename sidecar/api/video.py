@@ -62,6 +62,7 @@ class LipSyncRequest(BaseModel):
     audio_path: str
     mode: str = "auto"
     output_name: Optional[str] = None
+    emotion: Optional[str] = None
 
 
 def _ffmpeg_bin() -> str:
@@ -76,11 +77,15 @@ def _ffmpeg_bin() -> str:
 
 @router.get("/video/lip-sync/status")
 def lip_sync_status():
+    from api.talking_head_local import status as local_lip_sync_status
+
+    local = local_lip_sync_status()
     return {
         "available": True,
-        "neural_available": False,
-        "modes": ["mux_only"],
-        "default_mode": "mux_only",
+        "neural_available": bool(local["neural_available"]),
+        "modes": ["neural", "mux_only"] if local["neural_available"] else ["mux_only"],
+        "default_mode": "neural" if local["neural_available"] else "mux_only",
+        "local": local,
     }
 
 
@@ -100,15 +105,66 @@ def lip_sync(request: LipSyncRequest):
         _video_draft_dir(),
         f"{stem or 'speech-mux'}-{uuid.uuid4().hex[:12]}.mp4",
     )
+    if request.mode in {"auto", "neural"}:
+        from api.talking_head_local import run as run_local_lip_sync
+        from api.talking_head_local import status as local_lip_sync_status
+
+        if local_lip_sync_status()["neural_available"]:
+            video_duration = max(0.4, _video_duration_sec(video_path))
+            neural_audio_path = f"{output_path}.voice.wav"
+            try:
+                _run_ffmpeg([
+                    _ffmpeg_bin(), "-y",
+                    "-i", audio_path,
+                    "-af", "apad",
+                    "-t", f"{video_duration:.3f}",
+                    "-c:a", "pcm_s16le",
+                    neural_audio_path,
+                ], "ffmpeg speech padding failed")
+                details = run_local_lip_sync(
+                    video_path,
+                    neural_audio_path,
+                    output_path,
+                    emotion=request.emotion,
+                )
+                return {
+                    "status": "completed",
+                    "mode_used": "neural_local",
+                    "engine": "ampixa-talkinghead",
+                    "file_path": output_path,
+                    "warnings": [],
+                    "quality": {
+                        "lip_sync_applied": True,
+                        "elapsed_sec": details.get("elapsed_sec"),
+                    },
+                }
+            except HTTPException as exc:
+                if request.mode == "neural":
+                    raise
+                neural_warning = f"LOCAL_LIP_SYNC_FAILED:{exc.detail}"
+            finally:
+                try:
+                    os.remove(neural_audio_path)
+                except OSError:
+                    pass
+        elif request.mode == "neural":
+            raise HTTPException(status_code=503, detail="LOCAL_LIP_SYNC_NOT_INSTALLED")
+        else:
+            neural_warning = "LIP_SYNC_ENGINE_MISSING"
+    else:
+        neural_warning = ""
+
+    video_duration = max(0.4, _video_duration_sec(video_path))
     _run_ffmpeg([
         _ffmpeg_bin(), "-y",
         "-i", video_path,
         "-i", audio_path,
+        "-filter_complex", "[1:a]apad[a]",
         "-map", "0:v:0",
-        "-map", "1:a:0",
+        "-map", "[a]",
         "-c:v", "copy",
         "-c:a", "aac",
-        "-shortest",
+        "-t", f"{video_duration:.3f}",
         "-movflags", "+faststart",
         output_path,
     ], "ffmpeg audio mux failed")
@@ -117,7 +173,8 @@ def lip_sync(request: LipSyncRequest):
         "status": "degraded" if neural_requested else "completed",
         "mode_used": "mux_only",
         "file_path": output_path,
-        "warnings": ["LIP_SYNC_ENGINE_MISSING"] if neural_requested else [],
+        "warnings": [neural_warning] if neural_warning else [],
+        "quality": {"lip_sync_applied": False},
     }
 
 

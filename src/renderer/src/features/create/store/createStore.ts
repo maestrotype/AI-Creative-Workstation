@@ -318,6 +318,9 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
         id: asset.id,
         prompt,
         spokenLine: asset.spokenLine || undefined,
+        voiceApplied: asset.voiceApplied,
+        lipSyncMode: asset.lipSyncMode,
+        postWarnings: asset.postWarnings,
         thumbnailUrl: mediaPath
           ? toAssetUrl(mediaPath)
           : asset.thumbnailUrl,

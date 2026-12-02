@@ -77,6 +77,9 @@ interface Window {
       provider_id?: string;
       prompt_consumed?: boolean;
       spoken_line?: string | null;
+      voice_applied?: boolean;
+      lip_sync_mode?: 'neural_local' | 'mux_only' | null;
+      postgen_warnings?: string[];
       quality?: {
         duration_sec?: number;
         fps?: number;
@@ -315,6 +318,9 @@ interface Window {
       poster?: string | null;
       prompt?: string | null;
       spoken_line?: string | null;
+      voice_applied?: boolean;
+      lip_sync_mode?: 'neural_local' | 'mux_only' | null;
+      postgen_warnings?: string[];
       capability?: string | null;
       prompt_consumed?: boolean | null;
       status?: string | null;
@@ -352,6 +358,34 @@ interface Window {
     onVoiceEngineUpdated: (callback: (data: {
       packages_ready: boolean;
       weights_ready: boolean;
+      installing: boolean;
+      stage: string;
+      percent: number;
+      detail: string;
+      cache_path: string;
+    }) => void) => () => void;
+    installLipSyncEngine: () => Promise<{ ok: boolean }>;
+    deleteLipSyncEngine: () => Promise<{ deleted: boolean }>;
+    getLipSyncEngineStatus: () => Promise<{
+      supported: boolean;
+      engine: string;
+      backend: string;
+      packages_ready: boolean;
+      weights_ready: boolean;
+      neural_available: boolean;
+      installing: boolean;
+      stage: string;
+      percent: number;
+      detail: string;
+      cache_path: string;
+    }>;
+    onLipSyncEngineUpdated: (callback: (data: {
+      supported: boolean;
+      engine: string;
+      backend: string;
+      packages_ready: boolean;
+      weights_ready: boolean;
+      neural_available: boolean;
       installing: boolean;
       stage: string;
       percent: number;
@@ -450,18 +484,29 @@ interface Window {
       available: boolean;
       neural_available: boolean;
       modes: string[];
-      default_mode: 'mux_only';
+      default_mode: 'neural' | 'mux_only';
+      local?: {
+        supported: boolean;
+        engine: string;
+        backend: string;
+        packages_ready: boolean;
+        weights_ready: boolean;
+        neural_available: boolean;
+      };
     }>;
     lipSyncVideo?: (payload: {
       video_path: string;
       audio_path: string;
       mode?: 'auto' | 'neural' | 'mux_only';
       output_name?: string;
+      emotion?: 'happy' | 'neutral' | 'angry' | 'sad' | 'surprise' | 'fear' | 'disgust' | 'contempt';
     }) => Promise<{
       status: 'completed' | 'degraded';
-      mode_used: 'mux_only';
+      mode_used: 'neural_local' | 'mux_only';
+      engine?: string;
       file_path: string;
       warnings: string[];
+      quality?: { lip_sync_applied: boolean; elapsed_sec?: number };
     }>;
     fitSpeechDuration?: (payload: {
       file_path: string;

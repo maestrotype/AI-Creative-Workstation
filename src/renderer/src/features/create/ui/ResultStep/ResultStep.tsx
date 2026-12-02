@@ -299,6 +299,18 @@ export function ResultStep(): ReactNode {
           {result.quality?.prompt_intent ? (
             <p className={styles.hint}>{t(`create.intent_${result.quality.prompt_intent}`)}</p>
           ) : null}
+          {result.voiceApplied ? (
+            <p className={result.lipSyncMode === 'neural_local' ? styles.quality : styles.warn}>
+              {result.lipSyncMode === 'neural_local'
+                ? t('create.voice_synced_local')
+                : t('create.voice_added_without_lips')}
+            </p>
+          ) : result.spokenLine ? (
+            <p className={styles.warn}>{t('create.voice_not_added')}</p>
+          ) : null}
+          {result.postWarnings?.length ? (
+            <p className={styles.hint}>{result.postWarnings.join(' · ')}</p>
+          ) : null}
           <p className={styles.hint}>{t('create.preview_click')}</p>
           {(result.quality?.duration_sec ?? 0) > 0 && (result.quality?.duration_sec ?? 0) < 4 ? (
             <p className={styles.hint}>{t('create.clip_short_local')}</p>
@@ -369,9 +381,9 @@ export function ResultStep(): ReactNode {
                 void startProjectFromVideo(resultPath, {
                   untitled: t('projects.untitled'),
                   chapterTitle: t('projects.imported_video_chapter'),
-                  voice: true,
+                  voice: !result.voiceApplied,
                   brief: displayPrompt,
-                  spokenLine: spokenLine.trim() || result.spokenLine,
+                  spokenLine: result.voiceApplied ? undefined : (spokenLine.trim() || result.spokenLine),
                 }).then((href) => {
                   navigate(href);
                 }).catch((err: unknown) => {
@@ -379,7 +391,7 @@ export function ResultStep(): ReactNode {
                 }).finally(() => setFilmBusy(false));
               }}
             >
-              {t('create.btn_open_voice')}
+              {t(result.voiceApplied ? 'create.btn_open_film' : 'create.btn_open_voice')}
             </button>
             <button
               type="button"

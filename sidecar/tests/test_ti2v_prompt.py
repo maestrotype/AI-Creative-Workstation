@@ -49,6 +49,16 @@ class Ti2vPromptTests(unittest.TestCase):
         self.assertEqual(out["intent"], "hero")
         self.assertIn("push", out["wan"].lower())
 
+    def test_portrait_keeps_expression_instead_of_product_orbit(self):
+        out = prepare_wan_prompt(
+            "A close-up character smiles with visible teeth and speaks naturally",
+            translate=False,
+        )
+        self.assertEqual(out["intent"], "portrait")
+        self.assertIn("smile", out["wan"].lower())
+        self.assertIn("speech-like mouth movement", out["wan"].lower())
+        self.assertNotIn("exact product", out["wan"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

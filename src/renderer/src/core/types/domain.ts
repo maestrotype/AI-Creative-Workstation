@@ -30,6 +30,9 @@ export interface Asset {
   readonly prompt?: string | null;
   /** A line intended for speech. Kept separate from the visual motion prompt. */
   readonly spokenLine?: string | null;
+  readonly voiceApplied?: boolean;
+  readonly lipSyncMode?: 'neural_local' | 'mux_only' | null;
+  readonly postWarnings?: readonly string[];
   readonly capability?: string | null;
   readonly providerId?: string | null;
   readonly promptConsumed?: boolean | null;
@@ -47,6 +50,9 @@ export interface GenerationResult {
   readonly prompt: string;
   /** Optional line to synthesize after video generation. */
   readonly spokenLine?: string;
+  readonly voiceApplied?: boolean;
+  readonly lipSyncMode?: 'neural_local' | 'mux_only' | null;
+  readonly postWarnings?: readonly string[];
   /** Thumbnail source. `null` in mock/MVP — shows gradient placeholder. */
   readonly thumbnailUrl: string | null;
   /** ISO-8601 creation timestamp. */

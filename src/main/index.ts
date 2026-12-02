@@ -55,6 +55,18 @@ let sidecarProcess: ChildProcess | null = null;
 let engineStatus: 'stopped' | 'starting' | 'ready' | 'error' = 'stopped';
 let engineDetail = '';
 let ignoreSidecarExit = false;
+
+function emotionForPrompt(prompt: string): string | null {
+  const value = prompt.toLowerCase();
+  if (/улыб|радост|счастлив|smil|happy|joy/.test(value)) return 'happy';
+  if (/удив|surpris/.test(value)) return 'surprise';
+  if (/зл|сердит|angry|anger/.test(value)) return 'angry';
+  if (/груст|печаль|sad/.test(value)) return 'sad';
+  if (/страх|испуган|fear/.test(value)) return 'fear';
+  if (/отвращ|disgust/.test(value)) return 'disgust';
+  if (/презрен|contempt/.test(value)) return 'contempt';
+  return null;
+}
 /** In-flight boot. Concurrent ensureSidecarReady must join this, not kill+restart. */
 let sidecarBoot: Promise<{ ok: boolean; error?: string }> | null = null;
 
@@ -65,6 +77,13 @@ let micRecorder: ChildProcess | null = null;
 let micOutPath: string | null = null;
 
 const voiceInstallJob = {
+  active: false,
+  stage: 'idle',
+  percent: 0,
+  detail: '',
+};
+
+const lipSyncInstallJob = {
   active: false,
   stage: 'idle',
   percent: 0,
@@ -127,6 +146,41 @@ function sidecarRootDir(): string {
 
 function voiceVenvPython(): string {
   return join(sidecarRootDir(), '.venv-tts/bin/python3');
+}
+
+function lipSyncVenvPython(): string {
+  return join(sidecarRootDir(), '.venv-lipsync/bin/python3');
+}
+
+function lipSyncModelsDir(): string {
+  return join(canvasRoot(), 'Models', 'TalkingHead');
+}
+
+function lipSyncWeightsReady(): boolean {
+  const snapshots = join(lipSyncModelsDir(), 'hub', 'models--ampixa--talkinghead', 'snapshots');
+  if (!existsSync(snapshots)) return false;
+  try {
+    return readdirSync(snapshots).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function lipSyncEngineStatusPayload() {
+  const supported = process.platform === 'darwin' && process.arch === 'arm64';
+  return {
+    supported,
+    engine: 'ampixa-talkinghead',
+    backend: supported ? 'coreml' : 'unavailable',
+    packages_ready: existsSync(lipSyncVenvPython()),
+    weights_ready: lipSyncWeightsReady(),
+    neural_available: supported && existsSync(lipSyncVenvPython()) && lipSyncWeightsReady(),
+    installing: lipSyncInstallJob.active,
+    stage: lipSyncInstallJob.stage,
+    percent: lipSyncInstallJob.percent,
+    detail: lipSyncInstallJob.detail,
+    cache_path: lipSyncModelsDir(),
+  };
 }
 
 function coquiTtsCacheDir(): string {
@@ -1459,7 +1513,50 @@ function setupIpc() {
     if (!res.ok) {
       throw new Error(body.detail != null ? String(body.detail).slice(0, 400) : `HTTP ${res.status}`);
     }
-    const filePath = body.file_path ?? null;
+    const sourceFilePath = body.file_path ?? null;
+    let filePath = sourceFilePath;
+    let voiceApplied = false;
+    let lipSyncMode: string | null = null;
+    let postgenWarnings: string[] = [];
+    if (sourceFilePath && payload.spoken_line?.trim()) {
+      try {
+        const language = /[а-яё]/i.test(payload.spoken_line) ? 'ru' : 'en';
+        const speech = await sidecarJson('/api/audio/tts', {
+          text: payload.spoken_line.trim(),
+          language,
+        }, 10 * 60 * 1000);
+        const speechPath = typeof speech.file_path === 'string' ? speech.file_path : '';
+        if (!speechPath) throw new Error('TTS_OUTPUT_MISSING');
+        const measuredDuration = Number((body.quality as Record<string, unknown> | undefined)?.duration_sec);
+        const targetSec = Number.isFinite(measuredDuration) && measuredDuration > 0
+          ? measuredDuration
+          : Math.max(1, payload.duration_sec ?? 5);
+        const fitted = await sidecarJson('/api/audio/fit-speech', {
+          file_path: speechPath,
+          target_sec: targetSec,
+          match_picture: true,
+        }, 3 * 60 * 1000);
+        const fittedPath = typeof fitted.file_path === 'string' ? fitted.file_path : speechPath;
+        const synced = await sidecarJson('/api/video/lip-sync', {
+          video_path: sourceFilePath,
+          audio_path: fittedPath,
+          mode: 'auto',
+          emotion: emotionForPrompt(payload.prompt),
+          output_name: `spoken-${body.job_id || Date.now()}`,
+        }, 30 * 60 * 1000);
+        if (typeof synced.file_path === 'string' && synced.file_path.trim()) {
+          filePath = synced.file_path;
+          voiceApplied = true;
+          lipSyncMode = typeof synced.mode_used === 'string' ? synced.mode_used : 'mux_only';
+          postgenWarnings = Array.isArray(synced.warnings)
+            ? synced.warnings.map(String)
+            : [];
+        }
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        postgenWarnings = [`VOICE_POSTPROCESS_FAILED:${detail.slice(-300)}`];
+      }
+    }
     if (filePath) {
       rememberPickedMedia(filePath);
       try {
@@ -1473,6 +1570,10 @@ function setupIpc() {
             status: body.status ?? 'completed',
             quality: body.quality ?? null,
             provider_id: body.provider_id ?? modelId,
+            voice_applied: voiceApplied,
+            lip_sync_mode: lipSyncMode,
+            postgen_warnings: postgenWarnings,
+            source_video_path: filePath !== sourceFilePath ? sourceFilePath : null,
           }, null, 2),
           'utf8',
         );
@@ -1490,6 +1591,9 @@ function setupIpc() {
       prompt_consumed: Boolean(body.prompt_consumed),
       spoken_line: payload.spoken_line?.trim() || null,
       quality: body.quality ?? null,
+      voice_applied: voiceApplied,
+      lip_sync_mode: lipSyncMode,
+      postgen_warnings: postgenWarnings,
     };
   });
 
@@ -1849,6 +1953,9 @@ function setupIpc() {
         poster: video ? ensureClipPoster(row.path) : null,
         prompt: typeof meta?.prompt === 'string' ? meta.prompt : null,
         spoken_line: typeof meta?.spoken_line === 'string' ? meta.spoken_line : null,
+        voice_applied: typeof meta?.voice_applied === 'boolean' ? meta.voice_applied : false,
+        lip_sync_mode: typeof meta?.lip_sync_mode === 'string' ? meta.lip_sync_mode : null,
+        postgen_warnings: Array.isArray(meta?.postgen_warnings) ? meta.postgen_warnings.map(String) : [],
         capability: typeof meta?.capability === 'string' ? meta.capability : null,
         prompt_consumed: typeof meta?.prompt_consumed === 'boolean' ? meta.prompt_consumed : null,
         status: typeof meta?.status === 'string' ? meta.status : null,
@@ -2328,6 +2435,119 @@ function setupIpc() {
     return { deleted: true };
   });
 
+  ipcMain.handle('get-lip-sync-engine-status', async () => lipSyncEngineStatusPayload());
+
+  ipcMain.handle('install-lip-sync-engine', async () => {
+    if (lipSyncInstallJob.active) {
+      throw new Error('Lip-sync engine install is already running.');
+    }
+    if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+      throw new Error('This local engine requires an Apple Silicon Mac.');
+    }
+    lipSyncInstallJob.active = true;
+    lipSyncInstallJob.stage = 'packages';
+    lipSyncInstallJob.percent = 5;
+    lipSyncInstallJob.detail = 'Preparing the Apple Silicon lip-sync engine';
+    broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+
+    const sidecarDir = sidecarRootDir();
+    const venvDir = join(sidecarDir, '.venv-lipsync');
+    const venvPy = lipSyncVenvPython();
+    const uv = findUvBin();
+    try {
+      if (!uv) {
+        throw new Error('Install uv first (brew install uv), then retry.');
+      }
+      if (!existsSync(venvDir)) {
+        const pyInstall = spawnSync(uv, ['python', 'install', '3.11'], {
+          cwd: sidecarDir,
+          encoding: 'utf8',
+          timeout: 10 * 60 * 1000,
+        });
+        if (pyInstall.status !== 0 && !existsSync(venvPy)) {
+          throw new Error((pyInstall.stderr || pyInstall.stdout || 'Could not install Python 3.11').slice(-500));
+        }
+        lipSyncInstallJob.percent = 12;
+        lipSyncInstallJob.detail = 'Creating isolated lip-sync environment';
+        broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+        const venv = spawnSync(uv, ['venv', '--python', '3.11', '.venv-lipsync'], {
+          cwd: sidecarDir,
+          encoding: 'utf8',
+          timeout: 2 * 60 * 1000,
+        });
+        if (venv.status !== 0) {
+          throw new Error((venv.stderr || venv.stdout || 'Could not create lip-sync environment').slice(-500));
+        }
+      }
+
+      lipSyncInstallJob.percent = 22;
+      lipSyncInstallJob.detail = 'Installing Core ML talking-head packages';
+      broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+      const install = spawnSync(uv, ['pip', 'install', '-r', 'requirements-lipsync.txt', '-p', '.venv-lipsync'], {
+        cwd: sidecarDir,
+        encoding: 'utf8',
+        timeout: 45 * 60 * 1000,
+        maxBuffer: 32 * 1024 * 1024,
+      });
+      if (install.status !== 0) {
+        throw new Error((install.stderr || install.stdout || 'Could not install lip-sync packages').slice(-800));
+      }
+
+      mkdirSync(lipSyncModelsDir(), { recursive: true });
+      lipSyncInstallJob.percent = 58;
+      lipSyncInstallJob.stage = 'weights';
+      lipSyncInstallJob.detail = 'Downloading talking-head weights (~250 MB)';
+      broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+      const download = spawnSync(venvPy, [
+        '-c',
+        "from huggingface_hub import snapshot_download; snapshot_download('ampixa/talkinghead')",
+      ], {
+        cwd: sidecarDir,
+        encoding: 'utf8',
+        timeout: 30 * 60 * 1000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: { ...process.env, HF_HOME: lipSyncModelsDir() },
+      });
+      if (download.status !== 0 || !lipSyncWeightsReady()) {
+        throw new Error((download.stderr || download.stdout || 'Could not download lip-sync weights').slice(-800));
+      }
+
+      lipSyncInstallJob.percent = 92;
+      lipSyncInstallJob.stage = 'verify';
+      lipSyncInstallJob.detail = 'Checking Core ML backend';
+      broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+      const verify = spawnSync(venvPy, [join(sidecarDir, 'talking_head_worker.py'), '--check'], {
+        cwd: sidecarDir,
+        encoding: 'utf8',
+        timeout: 2 * 60 * 1000,
+        env: { ...process.env, HF_HOME: lipSyncModelsDir() },
+      });
+      if (verify.status !== 0) {
+        throw new Error((verify.stderr || verify.stdout || 'Lip-sync verification failed').slice(-800));
+      }
+
+      lipSyncInstallJob.percent = 100;
+      lipSyncInstallJob.stage = 'done';
+      lipSyncInstallJob.detail = 'Local neural lip-sync is ready';
+      broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+      return { ok: true };
+    } finally {
+      lipSyncInstallJob.active = false;
+      broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+    }
+  });
+
+  ipcMain.handle('delete-lip-sync-engine', async () => {
+    if (lipSyncInstallJob.active) {
+      throw new Error('Wait until the lip-sync engine install finishes.');
+    }
+    const venvDir = join(sidecarRootDir(), '.venv-lipsync');
+    if (existsSync(venvDir)) rmSync(venvDir, { recursive: true, force: true });
+    if (existsSync(lipSyncModelsDir())) rmSync(lipSyncModelsDir(), { recursive: true, force: true });
+    broadcast('lip-sync-engine-updated', lipSyncEngineStatusPayload());
+    return { deleted: true };
+  });
+
   registerOllamaIpc(ipcMain, broadcast);
 
 
@@ -2467,10 +2687,28 @@ function setupIpc() {
     audio_path: string;
     mode?: 'auto' | 'neural' | 'mux_only';
     output_name?: string;
+    emotion?: string;
   }) => {
-    const data = await sidecarJson('/api/video/lip-sync', payload, 10 * 60 * 1000);
+    const data = await sidecarJson('/api/video/lip-sync', payload, 30 * 60 * 1000);
     const out = data.file_path;
-    if (typeof out === 'string' && out.trim()) rememberPickedMedia(out);
+    if (typeof out === 'string' && out.trim()) {
+      rememberPickedMedia(out);
+      try {
+        const sourceMetaPath = payload.video_path.replace(/\.[^.]+$/i, '.json');
+        const sourceMeta = existsSync(sourceMetaPath)
+          ? JSON.parse(readFileSync(sourceMetaPath, 'utf8')) as Record<string, unknown>
+          : {};
+        writeFileSync(out.replace(/\.[^.]+$/i, '.json'), JSON.stringify({
+          ...sourceMeta,
+          voice_applied: true,
+          lip_sync_mode: data.mode_used ?? 'mux_only',
+          postgen_warnings: data.warnings ?? [],
+          lip_sync_quality: data.quality ?? null,
+        }, null, 2), 'utf8');
+      } catch {
+        /* output remains valid even when optional metadata cannot be copied */
+      }
+    }
     return data;
   });
 

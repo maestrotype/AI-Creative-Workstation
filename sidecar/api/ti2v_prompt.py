@@ -34,6 +34,12 @@ _PUSH = re.compile(
     r"прибли|наезд|push[-\s]?in|dolly\s+in|hero",
     re.I,
 )
+_HUMAN = re.compile(
+    r"персонаж|человек|лицо|мужчин|женщин|говор|произнос|улыб|губ|зуб|"
+    r"person|character|face|man\b|woman\b|speak|talk|smil|lip|teeth",
+    re.I,
+)
+_SMILE = re.compile(r"улыб|радост|счастлив|smil|happy|joy", re.I)
 
 
 def camera_intent(text: str) -> str:
@@ -76,6 +82,32 @@ def prepare_wan_prompt(user: str, *, translate: bool = True) -> dict:
             prepared = to_english(raw, allow_ollama=True)
             english = (prepared.english or "").strip()
             source = prepared.source
+    # Human prompts need their expression and facial action. The old product-only
+    # rewrite discarded "smiles/speaks", so a talking portrait became an orbit shot.
+    if _HUMAN.search(raw) or _HUMAN.search(english):
+        emotion = (
+            "The person smiles naturally with visible, stable teeth. "
+            if _SMILE.search(raw) or _SMILE.search(english)
+            else "The person keeps the requested natural expression. "
+        )
+        translated = english if not re.search(r"[а-яё]", english, re.I) else ""
+        wan = (
+            f"{translated}. " if translated else ""
+        ) + (
+            "Close-up portrait of the exact same person from the reference image. "
+            f"{emotion}"
+            "Natural subtle head motion, blinking and speech-like mouth movement. "
+            "Preserve identity, skin texture, facial proportions and background. "
+            "No face warping, no extra teeth, no duplicated lips."
+        )
+        return {
+            "wan": wan.strip(),
+            "intent": "portrait",
+            "english": english,
+            "source": source,
+            "user": raw,
+        }
+
     # Shot templates already name the reference product and a reliable camera move.
     # Rewriting them collapses Hero and Feature into the same generic line.
     if _TEMPLATE.search(raw) and source == "en":
