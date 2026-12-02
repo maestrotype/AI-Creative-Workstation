@@ -1114,7 +1114,7 @@
     "voice_prepare_normalized": "Normalized",
     "voice_prepare_stressed": "Stress markup",
     "voice_prepare_spoken": "Text for TTS",
-    "voice_prepare_stress_hint": "+ marks are preview only — they are not sent to TTS (they break pauses).",
+    "voice_prepare_stress_hint": "Stressed vowels (acute / +) go to TTS: the marked vowel is lengthened so Russian stress is audible.",
     "voice_prepare_no_stress": "RUAccent is not installed — run pip install ruaccent num2words for the sidecar.",
     "voice_skip_prepare": "Skip auto-preparation (raw text)",
     "voice_fix_label": "Fix pronunciation",

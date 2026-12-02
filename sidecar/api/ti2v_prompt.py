@@ -36,10 +36,22 @@ _PUSH = re.compile(
 )
 _HUMAN = re.compile(
     r"персонаж|человек|лицо|мужчин|женщин|говор|произнос|улыб|губ|зуб|"
-    r"person|character|face|man\b|woman\b|speak|talk|smil|lip|teeth",
+    r"person|character|face|man\b|woman\b|speak|talk|smil|lip|teeth|"
+    r"вста[еёя]|подним|stand|ris(?:e|es|ing)|get(?:s)?\s+up",
     re.I,
 )
 _SMILE = re.compile(r"улыб|радост|счастлив|smil|happy|joy", re.I)
+_STAND = re.compile(
+    r"вста[еёя]\w*|встань|встал|поднял(?:ся|ась)?|подним\w*|"
+    r"stand(?:s|ing)?\s*up|stands?\s+up|ris(?:e|es|ing)\b|get(?:s)?\s+up|"
+    r"from\s+(?:a\s+)?(?:crouch|kneel|sit|seated)",
+    re.I,
+)
+_SPEAK = re.compile(
+    r"говор|произнос|реплик|сказ|артикул|мимик|"
+    r"speak|talk|say|utter|line|articulat|mouth|lip",
+    re.I,
+)
 
 
 def camera_intent(text: str) -> str:
@@ -82,27 +94,51 @@ def prepare_wan_prompt(user: str, *, translate: bool = True) -> dict:
             prepared = to_english(raw, allow_ollama=True)
             english = (prepared.english or "").strip()
             source = prepared.source
-    # Human prompts need their expression and facial action. The old product-only
-    # rewrite discarded "smiles/speaks", so a talking portrait became an orbit shot.
+    # Human prompts need body action, expression phases, and speech timing.
+    # The old rewrite forced a close-up with "subtle head motion", which dropped
+    # stand-up / smile-then-speak sequences from the user prompt.
     if _HUMAN.search(raw) or _HUMAN.search(english):
-        emotion = (
-            "The person smiles naturally with visible, stable teeth. "
-            if _SMILE.search(raw) or _SMILE.search(english)
-            else "The person keeps the requested natural expression. "
-        )
-        translated = english if not re.search(r"[а-яё]", english, re.I) else ""
+        want_stand = bool(_STAND.search(raw) or _STAND.search(english))
+        want_smile = bool(_SMILE.search(raw) or _SMILE.search(english))
+        want_speak = bool(_SPEAK.search(raw) or _SPEAK.search(english))
+        phases: list[str] = []
+        if want_stand:
+            # I2V cannot pull back to reveal legs. Ask for an in-frame rise only.
+            phases.append(
+                "Within the existing camera framing, the exact same person pushes "
+                "upward from the low pose: shoulders and torso rise, the head lifts, "
+                "weight shifts up. Do not zoom out, do not change the shot size."
+            )
+        if want_speak:
+            # Neural lip-sync owns the mouth. A baked grin leaves the lips open
+            # on consonants, so the heard line no longer matches the face.
+            phases.append(
+                "The mouth stays relaxed and nearly closed, with no toothy grin "
+                "and no speech-like mouth shapes. A later step animates the lips."
+            )
+        elif want_smile:
+            phases.append(
+                "The person forms a clear natural smile with visible, stable teeth."
+            )
+        if want_smile and want_speak:
+            phases.append(
+                "The smile is in the eyes and cheeks, while the lips stay closed enough to speak."
+            )
+        if not phases:
+            phases.append(
+                "The person keeps the requested natural expression with subtle head "
+                "motion and blinking."
+            )
+        framing = "Keep the camera framing of the reference image. "
         wan = (
-            f"{translated}. " if translated else ""
-        ) + (
-            "Close-up portrait of the exact same person from the reference image. "
-            f"{emotion}"
-            "Natural subtle head motion, blinking and speech-like mouth movement. "
-            "Preserve identity, skin texture, facial proportions and background. "
-            "No face warping, no extra teeth, no duplicated lips."
+            f"{framing}"
+            + " ".join(phases)
+            + " Preserve identity, skin texture, facial proportions and background. "
+            "No face warping, no extra teeth, no duplicated lips. Not a still photo."
         )
         return {
             "wan": wan.strip(),
-            "intent": "portrait",
+            "intent": "portrait_action" if want_stand else "portrait",
             "english": english,
             "source": source,
             "user": raw,

@@ -55,9 +55,22 @@ class Ti2vPromptTests(unittest.TestCase):
             translate=False,
         )
         self.assertEqual(out["intent"], "portrait")
-        self.assertIn("smile", out["wan"].lower())
-        self.assertIn("speech-like mouth movement", out["wan"].lower())
+        self.assertIn("nearly closed", out["wan"].lower())
+        self.assertNotIn("visible, stable teeth", out["wan"].lower())
         self.assertNotIn("exact product", out["wan"].lower())
+
+    def test_stand_up_keeps_body_action_not_closeup_only(self):
+        out = prepare_wan_prompt(
+            "встает и улыбается потом говорит",
+            translate=False,
+        )
+        self.assertEqual(out["intent"], "portrait_action")
+        wan = out["wan"].lower()
+        self.assertIn("pushes upward", wan)
+        self.assertIn("do not zoom out", wan)
+        self.assertIn("nearly closed", wan)
+        self.assertNotIn("medium shot", wan)
+        self.assertNotIn("close-up portrait", wan)
 
 
 if __name__ == "__main__":

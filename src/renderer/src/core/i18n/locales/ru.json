@@ -1114,7 +1114,7 @@
     "voice_prepare_normalized": "Нормализация",
     "voice_prepare_stressed": "Разметка ударений",
     "voice_prepare_spoken": "Текст для озвучки",
-    "voice_prepare_stress_hint": "Символ + только для подсказки — в TTS не передаётся (ломает паузы).",
+    "voice_prepare_stress_hint": "Ударные гласные (акут / +) уходят в TTS: отмеченная гласная удлиняется, чтобы ударение было слышно.",
     "voice_prepare_no_stress": "RUAccent не установлен — pip install ruaccent num2words в окружении sidecar.",
     "voice_skip_prepare": "Без автоподготовки (сырой текст)",
     "voice_fix_label": "Исправить произношение",

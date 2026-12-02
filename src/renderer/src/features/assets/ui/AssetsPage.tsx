@@ -129,6 +129,7 @@ export function AssetsPage(): ReactNode {
     normalized: string;
     stressed: string;
     spoken: string;
+    marked?: string;
     warnings: string[];
     stress_available: boolean;
   } | null>(null);
@@ -455,6 +456,7 @@ export function AssetsPage(): ReactNode {
         normalized: result.normalized,
         stressed: result.stressed,
         spoken: result.spoken,
+        marked: result.marked,
         warnings: result.warnings ?? [],
         stress_available: result.stress_available,
       });
@@ -839,10 +841,12 @@ export function AssetsPage(): ReactNode {
               <span className={styles.prepareLabel}>{t('assets.voice_prepare_spoken')}</span>
               <p className={styles.prepareText}>{prepareResult.spoken}</p>
             </div>
-            {prepareResult.stress_available && prepareResult.stressed !== prepareResult.spoken ? (
+            {prepareResult.stress_available && (prepareResult.spoken.includes('+') || Boolean(prepareResult.marked)) ? (
               <div className={styles.prepareRow}>
                 <span className={styles.prepareLabel}>{t('assets.voice_prepare_stressed')}</span>
-                <p className={styles.prepareText}>{prepareResult.stressed}</p>
+                <p className={styles.prepareText}>
+                  {prepareResult.marked || prepareResult.stressed}
+                </p>
                 <p className={styles.prepareWarn}>{t('assets.voice_prepare_stress_hint')}</p>
               </div>
             ) : null}
