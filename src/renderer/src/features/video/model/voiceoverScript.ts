@@ -45,6 +45,34 @@ export function emptyVoiceoverScript(): VoiceoverScript | null {
   return null;
 }
 
+export function scriptFromKnownLine(
+  line: string,
+  durationSec: number,
+  language: NarrationLang = 'ru',
+): VoiceoverScript {
+  const text = line.replace(/\s+/g, ' ').trim();
+  const safeDuration = Math.max(0.4, durationSec);
+  const english = language === 'en';
+  return {
+    segments: [{
+      start_sec: 0,
+      end_sec: safeDuration,
+      text: english ? '' : text,
+      text_en: english ? text : '',
+      role: 'body',
+      anchor_sec: 0,
+      purpose: 'known_line',
+    }],
+    meta: {
+      tone: 'dialogue',
+      language,
+      words_per_min: 130,
+      provider: 'known_line',
+      script_version: Date.now(),
+    },
+  };
+}
+
 /** The line that should be spoken and shown for the open language tab. */
 export function segmentSpoken(segment: Pick<ScriptSegment, 'text' | 'text_en'>, lang: NarrationLang): string {
   if (lang === 'en') return (segment.text_en || '').trim();

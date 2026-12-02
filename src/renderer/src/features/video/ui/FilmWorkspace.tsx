@@ -10,7 +10,7 @@ import { DirectorGeneratePane, DirectorResultPane, DirectorSourcesPane } from '.
 import { FilmProcessMap } from './FilmProcessMap';
 import { TrackMixer } from './TrackMixer';
 import { ClipInspector } from './ClipInspector';
-import { VoiceoverSection } from './VoiceoverSection';
+import { AudioWorkspace } from './AudioWorkspace';
 import { FromIdeaPanel } from './FromIdeaPanel';
 import { FromRecordingPanel } from './FromRecordingPanel';
 import s from './FilmWorkspace.module.css';
@@ -64,7 +64,7 @@ export function FilmWorkspace({
   const [columnDrag, setColumnDrag] = useState<'media' | 'inspector' | null>(null);
   const [mediaTab, setMediaTab] = useState<'assets' | 'generate' | 'record'>('assets');
   const [generateTab, setGenerateTab] = useState<'storyboard' | 'ai'>('storyboard');
-  const [inspectorTab, setInspectorTab] = useState<'edit' | 'narration'>(openNarration ? 'narration' : 'edit');
+  const [inspectorTab, setInspectorTab] = useState<'edit' | 'audio'>(openNarration ? 'audio' : 'edit');
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
   const columnDragRef = useRef<{ edge: 'media' | 'inspector'; startX: number; startW: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -72,12 +72,12 @@ export function FilmWorkspace({
   const lastAvailableRef = useRef(0);
 
   const openVoiceover = useCallback(() => {
-    setInspectorTab('narration');
+    setInspectorTab('audio');
     void d.openVoiceover();
   }, [d]);
 
   useEffect(() => {
-    if (inspectorTab !== 'narration') return;
+    if (inspectorTab !== 'audio') return;
     setColumns((prev) => (
       prev.inspector >= NARRATION_WIDTH ? prev : { ...prev, inspector: NARRATION_WIDTH }
     ));
@@ -86,7 +86,7 @@ export function FilmWorkspace({
   useEffect(() => {
     if (!openNarration || openedNarrationRef.current) return;
     openedNarrationRef.current = true;
-    setInspectorTab('narration');
+    setInspectorTab('audio');
     void d.openVoiceover();
   }, [openNarration, d]);
 
@@ -207,7 +207,7 @@ export function FilmWorkspace({
           <div className={s.brandText}>
             <span className={s.filmName}>{filmName}</span>
             <span className={s.sub}>
-              {inspectorTab === 'narration'
+              {inspectorTab === 'audio'
                 ? t('video.dub_toolbar_sub')
                 : d.productStillPath
                   ? t('video.dub_product_sub')
@@ -275,7 +275,7 @@ export function FilmWorkspace({
           ) : null}
         </div>
       ) : null}
-      {inspectorTab === 'narration' ? (
+      {inspectorTab === 'audio' ? (
         <div className={s.jobBanner} role="status">
           <strong>{t('video.dub_banner_title')}</strong>
           <span>
@@ -394,12 +394,12 @@ export function FilmWorkspace({
             <button type="button" role="tab" data-on={inspectorTab === 'edit' || undefined} aria-selected={inspectorTab === 'edit'} onClick={() => setInspectorTab('edit')}>
               {d.selectedCallout ? t('video.inspector_hint') : d.selectedClip ? t('video.inspector_clip') : t('video.inspector_film')}
             </button>
-            <button type="button" role="tab" data-on={inspectorTab === 'narration' || undefined} aria-selected={inspectorTab === 'narration'} onClick={openVoiceover}>
-              {t('video.inspector_narration')}
+            <button type="button" role="tab" data-on={inspectorTab === 'audio' || undefined} aria-selected={inspectorTab === 'audio'} onClick={openVoiceover}>
+              Аудио
             </button>
           </div>
           <div className={s.panelContent}>
-            {inspectorTab === 'edit' ? <ClipInspector onOpenVoiceover={openVoiceover} /> : <VoiceoverSection />}
+            {inspectorTab === 'edit' ? <ClipInspector onOpenVoiceover={openVoiceover} /> : <AudioWorkspace />}
           </div>
         </aside>
       </div>

@@ -370,7 +370,8 @@ export function ResultStep(): ReactNode {
                   untitled: t('projects.untitled'),
                   chapterTitle: t('projects.imported_video_chapter'),
                   voice: true,
-                  brief: spokenLine.trim() || displayPrompt,
+                  brief: displayPrompt,
+                  spokenLine: spokenLine.trim() || result.spokenLine,
                 }).then((href) => {
                   navigate(href);
                 }).catch((err: unknown) => {

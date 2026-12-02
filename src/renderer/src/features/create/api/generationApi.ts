@@ -34,6 +34,7 @@ export interface GenerationOptions {
 
 export interface VideoGenerationOptions {
   readonly prompt: string;
+  readonly spokenLine?: string;
   readonly format: GenerationFormat;
   readonly modelId?: string;
   readonly imagePath?: string;
@@ -238,6 +239,7 @@ export function runVideoGeneration(
       }
       const data = await window.api.generateVideo({
         prompt: options.prompt,
+        spoken_line: options.spokenLine,
         format: options.format,
         duration_sec: options.durationSec ?? 5,
         model_id: options.modelId,
@@ -257,6 +259,7 @@ export function runVideoGeneration(
       return {
         id: data.job_id,
         prompt: options.prompt,
+        spokenLine: options.spokenLine?.trim() || undefined,
         thumbnailUrl: assetUrl,
         createdAt: new Date().toISOString(),
         kind: 'video',

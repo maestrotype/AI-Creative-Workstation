@@ -28,6 +28,8 @@ export interface Asset {
   readonly posterUrl?: string | null;
   readonly updatedAt: string;
   readonly prompt?: string | null;
+  /** A line intended for speech. Kept separate from the visual motion prompt. */
+  readonly spokenLine?: string | null;
   readonly capability?: string | null;
   readonly providerId?: string | null;
   readonly promptConsumed?: boolean | null;
@@ -43,6 +45,8 @@ export interface GenerationResult {
   readonly id: string;
   /** The prompt used for this generation. */
   readonly prompt: string;
+  /** Optional line to synthesize after video generation. */
+  readonly spokenLine?: string;
   /** Thumbnail source. `null` in mock/MVP — shows gradient placeholder. */
   readonly thumbnailUrl: string | null;
   /** ISO-8601 creation timestamp. */

@@ -2119,6 +2119,13 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
 
   const openVoiceover = async () => {
     setVoiceover((prev) => ({ ...prev, expanded: true }));
+    if (
+      voiceoverRef.current.script?.meta.provider === 'known_line'
+      && voiceoverRef.current.sourcePath
+    ) {
+      setVoiceoverError(null);
+      return;
+    }
     if (v1ChapterSpans(clipsRef.current, binsRef.current).length > 1) {
       setVoiceoverError(null);
       return;
@@ -2897,9 +2904,10 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         pictureStart,
       );
       let workingScript = script;
-      const repeatHeard = script.meta.provider === 'transcript';
+      const directKnownScript = script.meta.provider === 'transcript'
+        || script.meta.provider === 'known_line';
       if (
-        !repeatHeard
+        !directKnownScript
         && (
           gapProbe.length !== script.segments.length
           || gapProbe.some((row) => !row.text.trim())
@@ -2920,7 +2928,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         setVoiceoverApplyError(t('video.vo_voice_need_text'));
         return;
       }
-      if (repeatHeard && window.api.synthesizeVoiceBatch) {
+      if (directKnownScript && window.api.synthesizeVoiceBatch) {
         const ttsLanguage = narrationLang === 'en' ? 'en' : 'ru';
         const heardLang = (script.meta.language || '').toLowerCase();
         const heardText = voicedSegments.map(({ seg }) => segmentSpoken(seg, narrationLang)).join(' ');
@@ -3019,6 +3027,9 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           placed += 1;
         }
         if (!placed) throw new Error(t('video.vo_voice_apply_fail'));
+        if (script.meta.provider === 'known_line') {
+          timingNotes.push(t('video.vo_lips_not_synced'));
+        }
         setNarrationAlignNote(timingNotes.join(' '));
         setVoiceover((prev) => {
           if (!prev.script) return { ...prev, status: 'voiced' };

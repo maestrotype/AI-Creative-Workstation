@@ -57,6 +57,13 @@ class AssembleRequest(BaseModel):
     output_name: str = "youtube-video"
 
 
+class LipSyncRequest(BaseModel):
+    video_path: str
+    audio_path: str
+    mode: str = "auto"
+    output_name: Optional[str] = None
+
+
 def _ffmpeg_bin() -> str:
     path = shutil.which("ffmpeg")
     if not path:
@@ -65,6 +72,53 @@ def _ffmpeg_bin() -> str:
             detail="ffmpeg is not installed. Install it (e.g. brew install ffmpeg) to assemble videos.",
         )
     return path
+
+
+@router.get("/video/lip-sync/status")
+def lip_sync_status():
+    return {
+        "available": True,
+        "neural_available": False,
+        "modes": ["mux_only"],
+        "default_mode": "mux_only",
+    }
+
+
+@router.post("/video/lip-sync")
+def lip_sync(request: LipSyncRequest):
+    if request.mode not in {"auto", "neural", "mux_only"}:
+        raise HTTPException(status_code=400, detail="mode must be auto, neural, or mux_only")
+    video_path = _disk_image_path(request.video_path)
+    audio_path = _disk_image_path(request.audio_path)
+    if not os.path.isfile(video_path):
+        raise HTTPException(status_code=400, detail=f"Missing video: {video_path}")
+    if not os.path.isfile(audio_path):
+        raise HTTPException(status_code=400, detail=f"Missing audio: {audio_path}")
+
+    stem = re.sub(r"[^a-zA-Z0-9._-]+", "-", request.output_name or "speech-mux").strip(".-")
+    output_path = os.path.join(
+        _video_draft_dir(),
+        f"{stem or 'speech-mux'}-{uuid.uuid4().hex[:12]}.mp4",
+    )
+    _run_ffmpeg([
+        _ffmpeg_bin(), "-y",
+        "-i", video_path,
+        "-i", audio_path,
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-c:v", "copy",
+        "-c:a", "aac",
+        "-shortest",
+        "-movflags", "+faststart",
+        output_path,
+    ], "ffmpeg audio mux failed")
+    neural_requested = request.mode in {"auto", "neural"}
+    return {
+        "status": "degraded" if neural_requested else "completed",
+        "mode_used": "mux_only",
+        "file_path": output_path,
+        "warnings": ["LIP_SYNC_ENGINE_MISSING"] if neural_requested else [],
+    }
 
 
 @router.post("/video/assemble")

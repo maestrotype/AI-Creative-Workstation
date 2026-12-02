@@ -50,6 +50,7 @@ export async function fetchRecentAssets(limit = 80): Promise<Asset[]> {
       posterUrl: row.poster ? toAssetUrl(row.poster) : null,
       updatedAt: new Date(row.mtime).toISOString(),
       prompt: prompt || null,
+      spokenLine: row.spoken_line ?? null,
       capability: row.capability ?? null,
       providerId: row.provider_id ?? null,
       promptConsumed: row.prompt_consumed ?? null,

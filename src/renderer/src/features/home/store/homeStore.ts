@@ -109,6 +109,7 @@ export const useHomeStore = create<HomeState>()((set, get) => ({
         thumbnailUrl: result.thumbnailUrl,
         updatedAt: result.createdAt,
         prompt: result.prompt,
+        spokenLine: result.spokenLine ?? null,
         capability: result.capability ?? null,
         providerId: result.providerId ?? null,
         promptConsumed: result.promptConsumed ?? null,

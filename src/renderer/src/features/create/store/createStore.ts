@@ -155,8 +155,11 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
       : modeForMedium(medium);
     let prompt = state.prompt.trim();
     const line = spokenLine.trim();
-    if ((medium === 'video' || medium === 'animate') && line && !prompt.includes(line)) {
-      prompt = [prompt, `Говорит: «${line}»`].filter(Boolean).join('\n');
+    if ((medium === 'video' || medium === 'animate') && line) {
+      prompt = [
+        prompt,
+        'Персонаж естественно произносит реплику: живая артикуляция и подходящая мимика.',
+      ].filter(Boolean).join('\n');
     }
     if (!prompt) {
       if (videoMode) {
@@ -194,6 +197,7 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
       ? runVideoGeneration(
         {
           prompt,
+          spokenLine: line || undefined,
           format,
           imagePath: videoMode === 't2v' ? undefined : still.path,
           imageDataUrl: videoMode === 't2v' || still.path ? undefined : still.dataUrl,
@@ -308,10 +312,12 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
       step: 'result',
       medium: video ? 'video' : 'image',
       prompt,
+      spokenLine: asset.spokenLine || '',
       clipStillPath: video ? get().clipStillPath : (mediaPath && !isVideoPath(mediaPath) ? mediaPath : null),
       result: {
         id: asset.id,
         prompt,
+        spokenLine: asset.spokenLine || undefined,
         thumbnailUrl: mediaPath
           ? toAssetUrl(mediaPath)
           : asset.thumbnailUrl,

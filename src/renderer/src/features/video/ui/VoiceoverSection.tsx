@@ -36,6 +36,7 @@ export function VoiceoverSection(): ReactNode {
   if (!d.voiceover.expanded) return null;
 
   const ctx = d.voiceover.analysis;
+  const knownLine = d.voiceover.script?.meta.provider === 'known_line';
   const busy = d.voiceoverBusy || d.scriptBusy || d.voiceoverApplyBusy;
   const film = source?.from === 'assembled_timeline';
   const canAnalyze = Boolean(source && (source.path || film)) && !d.voiceoverBusy;
@@ -75,12 +76,14 @@ export function VoiceoverSection(): ReactNode {
           <button
             type="button"
             className={styles.toolPrimary}
-            onClick={d.replaceOwnNarration}
+            onClick={knownLine ? d.applyScriptVoiceover : d.replaceOwnNarration}
             disabled={!canAnalyze || d.scriptBusy || d.voiceoverApplyBusy}
           >
             {d.scriptBusy || d.voiceoverBusy || d.voiceoverApplyBusy
               ? d.t('video.vo_dub_busy')
-              : d.t('video.vo_dub_mine')}
+              : knownLine
+                ? 'Озвучить реплику моим голосом'
+                : d.t('video.vo_dub_mine')}
           </button>
         ) : (
           <button type="button" className={styles.toolPrimary} onClick={d.pickVideo} disabled={busy}>
@@ -161,7 +164,7 @@ export function VoiceoverSection(): ReactNode {
         </div>
       ) : null}
 
-      {source ? (
+      {source && !knownLine ? (
       <div className={styles.toolRow}>
         {ctx && !d.voiceoverBusy && !ctx.warnings?.includes('VISION_MODEL_MISSING') && !ctx.warnings?.includes('VISION_CAPTION_FAILED') ? (
           <span className={styles.voAnalyzeReady}>{d.t('video.vo_analyze_ready')}</span>
@@ -190,6 +193,8 @@ export function VoiceoverSection(): ReactNode {
         </button>
       </div>
       ) : null}
+
+      {knownLine ? <VoiceoverScriptEditor /> : null}
 
       {busy ? (
         <div className={styles.progressBox}>
@@ -289,7 +294,7 @@ export function VoiceoverSection(): ReactNode {
               ))}
             </ul>
           </details>
-          <VoiceoverScriptEditor />
+          {!knownLine ? <VoiceoverScriptEditor /> : null}
         </div>
       ) : null}
     </section>

@@ -1339,6 +1339,7 @@ function setupIpc() {
 
   ipcMain.handle('generate-video', async (_, payload: {
     prompt: string;
+    spoken_line?: string;
     format: string;
     duration_sec?: number;
     model_id?: string;
@@ -1466,6 +1467,7 @@ function setupIpc() {
           filePath.replace(/\.[^.]+$/i, '.json'),
           JSON.stringify({
             prompt: payload.prompt,
+            spoken_line: payload.spoken_line?.trim() || null,
             capability: body.capability ?? null,
             prompt_consumed: Boolean(body.prompt_consumed),
             status: body.status ?? 'completed',
@@ -1486,6 +1488,7 @@ function setupIpc() {
       capability: body.capability,
       provider_id: body.provider_id ?? modelId,
       prompt_consumed: Boolean(body.prompt_consumed),
+      spoken_line: payload.spoken_line?.trim() || null,
       quality: body.quality ?? null,
     };
   });
@@ -1845,6 +1848,7 @@ function setupIpc() {
         ...row,
         poster: video ? ensureClipPoster(row.path) : null,
         prompt: typeof meta?.prompt === 'string' ? meta.prompt : null,
+        spoken_line: typeof meta?.spoken_line === 'string' ? meta.spoken_line : null,
         capability: typeof meta?.capability === 'string' ? meta.capability : null,
         prompt_consumed: typeof meta?.prompt_consumed === 'boolean' ? meta.prompt_consumed : null,
         status: typeof meta?.status === 'string' ? meta.status : null,
@@ -2443,6 +2447,28 @@ function setupIpc() {
     output_name?: string;
   }) => {
     const data = await sidecarJson('/api/video/stretch', payload, 10 * 60 * 1000);
+    const out = data.file_path;
+    if (typeof out === 'string' && out.trim()) rememberPickedMedia(out);
+    return data;
+  });
+
+  ipcMain.handle('get-lip-sync-status', async () => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) throw new Error(ready.error || 'Sidecar unavailable');
+    const res = await net.fetch(`${SIDECAR_URL}/api/video/lip-sync/status`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  });
+
+  ipcMain.handle('lip-sync-video', async (_, payload: {
+    video_path: string;
+    audio_path: string;
+    mode?: 'auto' | 'neural' | 'mux_only';
+    output_name?: string;
+  }) => {
+    const data = await sidecarJson('/api/video/lip-sync', payload, 10 * 60 * 1000);
     const out = data.file_path;
     if (typeof out === 'string' && out.trim()) rememberPickedMedia(out);
     return data;

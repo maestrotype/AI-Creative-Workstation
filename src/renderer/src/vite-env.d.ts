@@ -56,6 +56,7 @@ interface Window {
     unloadAllModels: () => Promise<{ ok: boolean; unloaded?: number; reason?: string }>;
     generateVideo: (payload: {
       prompt: string;
+      spoken_line?: string;
       format: string;
       duration_sec?: number;
       model_id?: string;
@@ -75,6 +76,7 @@ interface Window {
       capability?: string;
       provider_id?: string;
       prompt_consumed?: boolean;
+      spoken_line?: string | null;
       quality?: {
         duration_sec?: number;
         fps?: number;
@@ -312,6 +314,7 @@ interface Window {
       mtime: number;
       poster?: string | null;
       prompt?: string | null;
+      spoken_line?: string | null;
       capability?: string | null;
       prompt_consumed?: boolean | null;
       status?: string | null;
@@ -442,6 +445,23 @@ interface Window {
       source_sec: number;
       factor: number;
       stretched: boolean;
+    }>;
+    getLipSyncStatus?: () => Promise<{
+      available: boolean;
+      neural_available: boolean;
+      modes: string[];
+      default_mode: 'mux_only';
+    }>;
+    lipSyncVideo?: (payload: {
+      video_path: string;
+      audio_path: string;
+      mode?: 'auto' | 'neural' | 'mux_only';
+      output_name?: string;
+    }) => Promise<{
+      status: 'completed' | 'degraded';
+      mode_used: 'mux_only';
+      file_path: string;
+      warnings: string[];
     }>;
     fitSpeechDuration?: (payload: {
       file_path: string;
