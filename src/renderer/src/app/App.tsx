@@ -8,6 +8,8 @@ import { CreatePage } from '../features/create/ui/CreatePage';
 import { ProjectsPage } from '../features/projects/ui/ProjectsPage';
 import { ProjectWorkspace } from '../features/projects/ui/ProjectWorkspace';
 import { AssetsPage } from '../features/assets/ui/AssetsPage';
+import { SpeechProbePage } from '../features/speech/ui/SpeechProbePage';
+import { TranscriptPage } from '../features/transcript/ui/TranscriptPage';
 import { StudioPage } from '../features/studio/ui/StudioPage';
 import { SettingsPage } from '../features/settings/ui/SettingsPage';
 import { ThreeDPage } from '../features/threed/ui/ThreeDPage';
@@ -33,9 +35,11 @@ const router = createBrowserRouter([
       { path: '/create', element: <CreatePage /> },
       { path: '/threed', element: <ThreeDPage /> },
       { path: '/video', element: <VideoPage /> },
+      { path: '/text', element: <TranscriptPage /> },
       { path: '/projects', element: <ProjectsPage /> },
       { path: '/projects/:projectId', element: <ProjectWorkspace /> },
       { path: '/assets', element: <AssetsPage /> },
+      { path: '/speech', element: <SpeechProbePage /> },
       { path: '/studio', element: <StudioPage /> },
       { path: '/settings', element: <SettingsPage /> },
     ],

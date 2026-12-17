@@ -10,12 +10,37 @@ export interface VideoScene {
   end: number;
 }
 
+export interface VideoAnalysisDocument {
+  available?: boolean;
+  title_guess?: string;
+  one_liner?: string;
+  content_type?: string;
+  summary?: string;
+  topics?: string[];
+  audience?: string;
+  key_moments?: Array<{
+    start_sec: number;
+    end_sec: number;
+    label: string;
+    why_it_matters?: string;
+  }>;
+  visual_vs_spoken?: string;
+  notable_ui_or_objects?: string[];
+  open_questions?: string[];
+  reason?: string;
+  model?: string;
+}
+
+export type VideoAnalysisProfile = 'narration' | 'deep';
+
 export interface SceneAnalysis {
   index: number;
   start: number;
   end: number;
   duration?: number;
   visual_summary: string;
+  detailed_description?: string;
+  on_screen_text?: string[];
   objects?: string[];
   actions?: string[];
   ui_elements?: string[];
@@ -37,6 +62,9 @@ export interface SceneAnalysis {
 
 export interface VideoAnalysisContext {
   source_path: string;
+  analysis_profile?: VideoAnalysisProfile;
+  llm_provider?: 'ollama' | 'lm_studio';
+  document?: VideoAnalysisDocument;
   duration_sec: number;
   transcript: {
     segments: TranscriptSegment[];

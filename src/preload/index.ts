@@ -26,6 +26,7 @@ const api = {
     generateVideo: (payload: {
       prompt: string;
       spoken_line?: string;
+      speaker_path?: string;
       format: string;
       duration_sec?: number;
       model_id?: string;
@@ -141,6 +142,8 @@ const api = {
     ipcRenderer.invoke('save-screen-recording', payload) as Promise<{ file_path: string }>,
   loadVideoHistory: (projectId?: string) => ipcRenderer.invoke('load-video-history', projectId),
   saveVideoHistory: (payload: unknown, projectId?: string) => ipcRenderer.invoke('save-video-history', payload, projectId),
+  loadKnowledge: () => ipcRenderer.invoke('load-knowledge'),
+  saveKnowledge: (themes: unknown) => ipcRenderer.invoke('save-knowledge', themes) as Promise<boolean>,
   listGeneratedStills: () => ipcRenderer.invoke('list-generated-stills') as Promise<{
     path: string;
     mtime: number;
@@ -154,7 +157,13 @@ const api = {
   }[]>,
   deleteGeneratedStill: (sourcePath: string) => ipcRenderer.invoke('delete-generated-still', sourcePath) as Promise<boolean>,
   pickVideo: () => ipcRenderer.invoke('pick-video'),
+  importYoutube: (url: string) => ipcRenderer.invoke('import-youtube', url) as Promise<{
+    path: string;
+    title: string;
+    poster: string | null;
+  }>,
   probeMediaDuration: (filePath: string) => ipcRenderer.invoke('probe-media-duration', filePath) as Promise<number>,
+  mediaPoster: (filePath: string) => ipcRenderer.invoke('media-poster', filePath) as Promise<string | null>,
   matchProductFootage: (stillPath: string, videoPath: string) =>
     ipcRenderer.invoke('match-product-footage', { stillPath, videoPath }) as Promise<{ match: boolean; reason?: string }>,
   rememberDroppedMedia: (filePath: string) =>
@@ -170,6 +179,7 @@ const api = {
   pickImages: () => ipcRenderer.invoke('pick-images'),
   pickAudio: () => ipcRenderer.invoke('pick-audio'),
   listMediaLibrary: () => ipcRenderer.invoke('list-media-library'),
+  getIntelligence: () => ipcRenderer.invoke('get-intelligence'),
   importLibraryAudio: (paths?: string[]) => ipcRenderer.invoke('import-library-audio', paths),
   deleteLibraryAudio: (filePath: string) => ipcRenderer.invoke('delete-library-audio', filePath),
   deleteLibraryAudioMany: (filePaths: string[]) => ipcRenderer.invoke('delete-library-audio-many', filePaths),
@@ -193,6 +203,11 @@ const api = {
   getVoiceProfile: () => ipcRenderer.invoke('get-voice-profile'),
   getVoiceTtsProgress: () => ipcRenderer.invoke('get-voice-tts-progress'),
   saveVoiceSample: (inputPath: string) => ipcRenderer.invoke('save-voice-sample', inputPath),
+  probeSpeech: (payload: {
+    text: string;
+    speaker_path?: string;
+    language?: string;
+  }) => ipcRenderer.invoke('probe-speech', payload),
   synthesizeVoice: (payload: {
     text: string;
     language?: string;
@@ -310,22 +325,88 @@ const api = {
     start_sec?: number;
     end_sec?: number;
   }) => ipcRenderer.invoke('erase-video-region', payload) as Promise<{ file_path: string }>,
-  transcribeAudio: (payload: { path: string; language?: string }) =>
+  transcribeAudio: (payload: { path: string; language?: string; model_size?: string; thorough?: boolean }) =>
     ipcRenderer.invoke('transcribe-audio', payload) as Promise<{
       segments: Array<{ start: number; end: number; text: string }>;
       language: string;
       full_text: string;
       warnings: string[];
     }>,
+  askTranscript: (payload: {
+    question?: string;
+    mode?: 'summary' | 'overview' | 'points' | 'prompt';
+    language?: string;
+    model?: string;
+    segments: Array<{ start: number; end: number; text: string }>;
+  }) => ipcRenderer.invoke('ask-transcript', payload) as Promise<{
+    answer: string;
+    found: boolean;
+    ok: boolean;
+    hits: Array<{ index: number; start: number; end: number; text: string; note: string }>;
+  }>,
+  transcriptModels: () => ipcRenderer.invoke('transcript-models') as Promise<{
+    models: Array<{ id: string; label: string; loaded: boolean }>;
+  }>,
+  compareTranscripts: (payload: {
+    question: string;
+    language?: string;
+    model?: string;
+    films: Array<{ path: string; name: string; segments: Array<{ start: number; end: number; text: string }> }>;
+  }) => ipcRenderer.invoke('compare-transcripts', payload) as Promise<{
+    answer: string;
+    ok: boolean;
+    model?: string;
+    groups: Array<{
+      kind: 'agree' | 'conflict' | 'only';
+      text: string;
+      points: Array<{ path: string; name: string; index: number; start: number; text: string; claim: string }>;
+    }>;
+  }>,
+  suggestTheme: (payload: {
+    language?: string;
+    model?: string;
+    themes: Array<{ id: string; name: string }>;
+    segments: Array<{ start: number; end: number; text: string }>;
+  }) => ipcRenderer.invoke('suggest-theme', payload) as Promise<{
+    action: 'existing' | 'new';
+    themeId: string;
+    name: string;
+    reason: string;
+    ok: boolean;
+  }>,
+  fileTheme: (payload: {
+    language?: string;
+    model?: string;
+    name: string;
+    film_name?: string;
+    prior: Array<{ path: string; film: string; start: number; index: number; claim: string; text?: string }>;
+    segments: Array<{ start: number; end: number; text: string }>;
+  }) => ipcRenderer.invoke('file-theme', payload) as Promise<{
+    ok: boolean;
+    claims: Array<{ index: number; start: number; end: number; text: string; claim: string }>;
+    groups: Array<{
+      kind: 'agree' | 'conflict' | 'only';
+      text: string;
+      points: Array<{ path: string; name: string; index: number; start: number; text: string; claim: string }>;
+    }>;
+  }>,
+  translateTranscript: (payload: { lines: string[]; target: 'ru' | 'en' | 'uk' }) =>
+    ipcRenderer.invoke('translate-transcript', payload) as Promise<{ lines: string[] }>,
   analyzeVideo: (payload: {
     video_path: string;
     transcribe?: boolean;
     scene_detect?: boolean;
     language?: string;
     use_cache?: boolean;
+    analysis_profile?: 'narration' | 'deep';
+    llm_provider?: 'ollama' | 'lm_studio';
   }) => ipcRenderer.invoke('analyze-video', payload),
   getVideoAnalyzeProgress: () => ipcRenderer.invoke('get-video-analyze-progress'),
-  getVideoAnalyzeCache: (videoPath: string) => ipcRenderer.invoke('get-video-analyze-cache', videoPath),
+  getVideoAnalyzeCache: (
+    videoPath: string,
+    analysisProfile?: 'narration' | 'deep',
+    llmProvider?: 'ollama' | 'lm_studio',
+  ) => ipcRenderer.invoke('get-video-analyze-cache', videoPath, analysisProfile, llmProvider),
   generateScript: (payload: {
     video_context: Record<string, unknown>;
     prompt?: string;

@@ -56,17 +56,6 @@ let engineStatus: 'stopped' | 'starting' | 'ready' | 'error' = 'stopped';
 let engineDetail = '';
 let ignoreSidecarExit = false;
 
-function emotionForPrompt(prompt: string): string | null {
-  const value = prompt.toLowerCase();
-  if (/улыб|радост|счастлив|smil|happy|joy/.test(value)) return 'happy';
-  if (/удив|surpris/.test(value)) return 'surprise';
-  if (/зл|сердит|angry|anger/.test(value)) return 'angry';
-  if (/груст|печаль|sad/.test(value)) return 'sad';
-  if (/страх|испуган|fear/.test(value)) return 'fear';
-  if (/отвращ|disgust/.test(value)) return 'disgust';
-  if (/презрен|contempt/.test(value)) return 'contempt';
-  return null;
-}
 /** In-flight boot. Concurrent ensureSidecarReady must join this, not kill+restart. */
 let sidecarBoot: Promise<{ ok: boolean; error?: string }> | null = null;
 
@@ -353,6 +342,26 @@ function probeMediaDurationSec(filePath: string): number {
   } catch {
     return 0;
   }
+}
+
+/** Full Whisper passes on long files can run far longer than the old fixed 15-minute cap. */
+function transcribeSidecarTimeoutMs(payload: {
+  path?: string;
+  model_size?: string;
+  thorough?: boolean;
+}): number {
+  const maxMs = 3 * 60 * 60 * 1000;
+  const path = payload.path?.trim() ?? '';
+  const durationSec = path && existsSync(path) ? probeMediaDurationSec(path) : 0;
+  const heavy = Boolean(payload.thorough)
+    || payload.model_size === 'medium'
+    || payload.model_size === 'large-v3';
+  if (heavy) {
+    const scaled = Math.max(45 * 60 * 1000, Math.round(durationSec * 4.5 * 1000));
+    return Math.min(maxMs, scaled);
+  }
+  const scaled = Math.max(15 * 60 * 1000, Math.round(durationSec * 2 * 1000));
+  return Math.min(60 * 60 * 1000, scaled);
 }
 
 function probeVideoStream(filePath: string): { codec: string; pix: string; transfer: string } {
@@ -969,6 +978,146 @@ function audioLibraryDir(): string {
   return join(homedir(), 'Documents/Canvas/Generated/Audio');
 }
 
+function ytDlpBin(): string | null {
+  const candidates = [
+    '/opt/homebrew/bin/yt-dlp',
+    '/usr/local/bin/yt-dlp',
+    join(homedir(), '.local/bin/yt-dlp'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  try {
+    const found = execFileSync('which', ['yt-dlp'], { encoding: 'utf8' }).trim();
+    return found || null;
+  } catch {
+    return null;
+  }
+}
+
+function youtubeVideoId(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^www\./, '').toLowerCase();
+  let id = '';
+  if (host === 'youtu.be') id = url.pathname.split('/').filter(Boolean)[0] || '';
+  else if (
+    host === 'youtube.com'
+    || host === 'm.youtube.com'
+    || host === 'music.youtube.com'
+    || host === 'youtube-nocookie.com'
+  ) {
+    if (url.pathname === '/watch') id = url.searchParams.get('v') || '';
+    else {
+      const match = url.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/?]+)/);
+      id = match?.[1] || '';
+    }
+  }
+  return /^[A-Za-z0-9_-]{6,20}$/.test(id) ? id : null;
+}
+
+function youtubeDir(): string {
+  return join(audioLibraryDir(), 'youtube');
+}
+
+function youtubePoster(dir: string, id: string): string | null {
+  const named = ['.jpg', '.jpeg', '.webp', '.png'].map((ext) => join(dir, `${id}${ext}`));
+  for (const candidate of named) {
+    if (existsSync(candidate) && statSync(candidate).size > 800) return candidate;
+  }
+  try {
+    const found = readdirSync(dir).find((name) => (
+      name.startsWith(`${id}.`) && /\.(jpe?g|webp|png)$/i.test(name)
+    ));
+    if (found) {
+      const candidate = join(dir, found);
+      if (statSync(candidate).size > 800) return candidate;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function readYoutubeImport(dir: string, id: string): { path: string; title: string; poster: string | null } | null {
+  const metaPath = join(dir, `${id}.json`);
+  if (!existsSync(metaPath)) return null;
+  try {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as { path?: string; title?: string; poster?: string | null };
+    if (!meta.path || !existsSync(meta.path)) return null;
+    return {
+      path: meta.path,
+      title: meta.title || id,
+      poster: meta.poster && existsSync(meta.poster) ? meta.poster : youtubePoster(dir, id),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function explainYoutubeError(detail: string): string {
+  const text = detail.replace(/\s+/g, ' ');
+  if (/legal complaint|not available on this country/i.test(text)) {
+    return 'Этот ролик в вашей стране недоступен: на него жалоба. Скачать его нельзя.';
+  }
+  if (/private video/i.test(text)) {
+    return 'Ролик закрытый. YouTube его не отдаёт.';
+  }
+  if (/been removed|has been terminated|video unavailable/i.test(text) && /copyright|terminated/i.test(text)) {
+    return 'Ролик снят. Скачать нечего.';
+  }
+  if (/sign in to confirm your age|age-restricted|confirm you.?re not a bot/i.test(text)) {
+    return 'YouTube просит вход или подтверждение возраста. Такой ролик отсюда не берётся.';
+  }
+  if (/video unavailable/i.test(text)) {
+    return 'YouTube не отдал этот ролик. Он закрыт, удалён или недоступен в вашей стране.';
+  }
+  const line = (text.split('ERROR:').pop() || text).trim();
+  return line.replace(/^\[youtube\]\s+\S+:\s*/, '').slice(0, 240);
+}
+
+async function youtubeBlockReason(bin: string, id: string): Promise<string> {
+  try {
+    await runYtDlp(bin, [
+      '--skip-download',
+      '--no-playlist',
+      '--no-warnings',
+      '--extractor-args', 'youtube:player_client=android,ios,tv,mweb',
+      `https://www.youtube.com/watch?v=${id}`,
+    ]);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return '';
+}
+
+function runYtDlp(bin: string, args: string[]): Promise<string> {
+  return new Promise((resolveOut, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new Error('Загрузка с YouTube заняла слишком много времени'));
+    }, 15 * 60 * 1000);
+    child.stdout.on('data', (chunk) => { out += String(chunk); });
+    child.stderr.on('data', (chunk) => { err += String(chunk); });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolveOut(out);
+      else reject(new Error((err || out || `yt-dlp ${code}`).trim().slice(-500)));
+    });
+  });
+}
+
 function isAudioExtension(filePath: string): boolean {
   return AUDIO_EXTS.has(extname(filePath).toLowerCase());
 }
@@ -1394,6 +1543,7 @@ function setupIpc() {
   ipcMain.handle('generate-video', async (_, payload: {
     prompt: string;
     spoken_line?: string;
+    speaker_path?: string;
     format: string;
     duration_sec?: number;
     model_id?: string;
@@ -1479,20 +1629,47 @@ function setupIpc() {
     if (!useWan && !payload.image_path && !payload.image_base64) {
       throw new Error('IMAGE_REQUIRED');
     }
+    let durationSec = payload.duration_sec ?? 5;
+    let numFrames: number | null = payload.num_frames ?? null;
+    let preparedSpeechPath = '';
+    let speechSec = 0;
+    const spoken = payload.spoken_line?.trim() || '';
+    if (spoken && useTi2v && !payload.segments?.length) {
+      try {
+        const language = /[а-яё]/i.test(spoken) ? 'ru' : 'en';
+        const speech = await sidecarJson('/api/audio/tts', {
+          text: spoken,
+          language,
+          speaker_path: payload.speaker_path || undefined,
+        }, 10 * 60 * 1000);
+        preparedSpeechPath = typeof speech.file_path === 'string' ? speech.file_path : '';
+        speechSec = Number(speech.duration_sec);
+        if (preparedSpeechPath && Number.isFinite(speechSec) && speechSec > 0) {
+          const plan = await sidecarJson('/api/intelligence/plan', {
+            pipeline: 'talking_head',
+            speech_sec: speechSec,
+          }, 30_000) as { video_duration_sec?: number; num_frames?: number };
+          if (Number(plan.video_duration_sec) > 0) durationSec = Number(plan.video_duration_sec);
+          if (Number(plan.num_frames) > 0) numFrames = Number(plan.num_frames);
+        }
+      } catch {
+        preparedSpeechPath = '';
+      }
+    }
     const res = await net.fetch(`${SIDECAR_URL}/api/generate/video`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt: payload.prompt,
         format: payload.format,
-        duration_sec: payload.duration_sec ?? 5,
+        duration_sec: durationSec,
         model_id: modelId,
         image_path: payload.image_path || null,
         image_base64: payload.image_base64 || null,
         api_secret: apiSecret || null,
         h3_endpoint: h3Endpoint || null,
         mode,
-        num_frames: payload.num_frames ?? null,
+        num_frames: numFrames,
         shot_index: payload.shot_index ?? null,
         shot_total: payload.shot_total ?? null,
         seed: payload.seed ?? null,
@@ -1513,37 +1690,55 @@ function setupIpc() {
     if (!res.ok) {
       throw new Error(body.detail != null ? String(body.detail).slice(0, 400) : `HTTP ${res.status}`);
     }
-    const sourceFilePath = body.file_path ?? null;
+    let sourceFilePath = body.file_path ?? null;
     let filePath = sourceFilePath;
     let voiceApplied = false;
     let lipSyncMode: string | null = null;
     let postgenWarnings: string[] = [];
-    if (sourceFilePath && payload.spoken_line?.trim()) {
+    if (sourceFilePath && spoken) {
       try {
-        const language = /[а-яё]/i.test(payload.spoken_line) ? 'ru' : 'en';
-        const speech = await sidecarJson('/api/audio/tts', {
-          text: payload.spoken_line.trim(),
-          language,
-        }, 10 * 60 * 1000);
-        const speechPath = typeof speech.file_path === 'string' ? speech.file_path : '';
+        let speechPath = preparedSpeechPath;
+        if (!speechPath) {
+          const language = /[а-яё]/i.test(spoken) ? 'ru' : 'en';
+          const speech = await sidecarJson('/api/audio/tts', {
+            text: spoken,
+            language,
+            speaker_path: payload.speaker_path || undefined,
+          }, 10 * 60 * 1000);
+          speechPath = typeof speech.file_path === 'string' ? speech.file_path : '';
+          const measured = Number(speech.duration_sec);
+          if (Number.isFinite(measured) && measured > 0) speechSec = measured;
+        }
         if (!speechPath) throw new Error('TTS_OUTPUT_MISSING');
-        const measuredDuration = Number((body.quality as Record<string, unknown> | undefined)?.duration_sec);
-        const targetSec = Number.isFinite(measuredDuration) && measuredDuration > 0
-          ? measuredDuration
-          : Math.max(1, payload.duration_sec ?? 5);
-        const fitted = await sidecarJson('/api/audio/fit-speech', {
-          file_path: speechPath,
-          target_sec: targetSec,
-          match_picture: true,
-        }, 3 * 60 * 1000);
-        const fittedPath = typeof fitted.file_path === 'string' ? fitted.file_path : speechPath;
-        const synced = await sidecarJson('/api/video/lip-sync', {
-          video_path: sourceFilePath,
-          audio_path: fittedPath,
-          mode: 'auto',
-          emotion: emotionForPrompt(payload.prompt),
-          output_name: `spoken-${body.job_id || Date.now()}`,
-        }, 30 * 60 * 1000);
+        if (speechSec > 0) {
+          const matched = await sidecarJson('/api/video/match-speech-length', {
+            video_path: sourceFilePath,
+            speech_sec: speechSec,
+          }, 3 * 60 * 1000) as { file_path?: string };
+          if (typeof matched.file_path === 'string' && matched.file_path) {
+            sourceFilePath = matched.file_path;
+          }
+        }
+        const fittedPath = speechPath;
+        let synced: Record<string, unknown>;
+        try {
+          synced = await sidecarJson('/api/video/lip-sync', {
+            video_path: sourceFilePath,
+            audio_path: fittedPath,
+            mode: 'auto',
+            emotion: null,
+            output_name: `spoken-${body.job_id || Date.now()}`,
+          }, 30 * 60 * 1000);
+        } catch (lipErr) {
+          const lipDetail = lipErr instanceof Error ? lipErr.message : String(lipErr);
+          synced = await sidecarJson('/api/video/lip-sync', {
+            video_path: sourceFilePath,
+            audio_path: fittedPath,
+            mode: 'mux_only',
+            output_name: `spoken-${body.job_id || Date.now()}`,
+          }, 3 * 60 * 1000);
+          synced.warnings = [`LIP_SYNC_FAILED:${lipDetail.slice(-180)}`];
+        }
         if (typeof synced.file_path === 'string' && synced.file_path.trim()) {
           filePath = synced.file_path;
           voiceApplied = true;
@@ -1919,6 +2114,27 @@ function setupIpc() {
     return true;
   });
 
+  const knowledgePath = () => join(homedir(), 'Documents/Canvas/Knowledge/themes.json');
+
+  ipcMain.handle('load-knowledge', async () => {
+    const file = knowledgePath();
+    if (!existsSync(file)) return [];
+    try {
+      const data = JSON.parse(readFileSync(file, 'utf8'));
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  });
+
+  ipcMain.handle('save-knowledge', async (_, payload: unknown) => {
+    if (!Array.isArray(payload)) return false;
+    const dir = join(homedir(), 'Documents/Canvas/Knowledge');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(knowledgePath(), JSON.stringify(payload, null, 2), 'utf8');
+    return true;
+  });
+
   ipcMain.handle('list-generated-stills', async () => {
     const generated = join(homedir(), 'Documents/Canvas/Generated');
     const videoDir = join(generated, 'Video');
@@ -2008,9 +2224,67 @@ function setupIpc() {
     return rememberPickedMedia(result.filePaths[0]);
   });
 
+  ipcMain.handle('import-youtube', async (_, rawUrl: string) => {
+    const id = youtubeVideoId(String(rawUrl || ''));
+    if (!id) throw new Error('Нужна ссылка на ролик YouTube');
+    const dir = youtubeDir();
+    mkdirSync(dir, { recursive: true });
+    const cached = readYoutubeImport(dir, id);
+    if (cached) return cached;
+    const bin = ytDlpBin();
+    if (!bin) throw new Error('YT_DLP_MISSING');
+    let stdout = '';
+    try {
+      stdout = await runYtDlp(bin, [
+        '--no-playlist',
+        '--no-warnings',
+        '-f', 'bestaudio/best',
+        '-x',
+        '--audio-format', 'm4a',
+        '--write-thumbnail',
+        '--convert-thumbnails', 'jpg',
+        '-o', join(dir, '%(id)s.%(ext)s'),
+        '--print', 'after_move:filepath:%(filepath)s',
+        '--print', 'after_move:title:%(title)s',
+        `https://www.youtube.com/watch?v=${id}`,
+      ]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const clearer = /video unavailable/i.test(detail) && !/legal complaint|private video|country/i.test(detail)
+        ? await youtubeBlockReason(bin, id)
+        : '';
+      throw new Error(explainYoutubeError(clearer || detail));
+    }
+    let filePath = '';
+    let title = id;
+    for (const line of stdout.split('\n')) {
+      if (line.startsWith('filepath:')) filePath = line.slice('filepath:'.length).trim();
+      if (line.startsWith('title:')) title = line.slice('title:'.length).trim() || title;
+    }
+    if (!filePath || !existsSync(filePath)) {
+      const fallback = join(dir, `${id}.m4a`);
+      if (!existsSync(fallback)) throw new Error('Не удалось сохранить звук ролика');
+      filePath = fallback;
+    }
+    const saved = {
+      path: filePath,
+      title: title.replace(/\s+/g, ' ').trim().slice(0, 180) || id,
+      poster: youtubePoster(dir, id),
+    };
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify(saved));
+    rememberPickedMedia(filePath);
+    return saved;
+  });
+
   ipcMain.handle('probe-media-duration', async (_, filePath: string) => {
     if (!filePath || !existsSync(filePath)) return 0;
     return probeMediaDurationSec(filePath);
+  });
+
+  ipcMain.handle('media-poster', async (_, filePath: string) => {
+    if (!filePath || !existsSync(filePath)) return null;
+    if (VIDEO_EXTS.has(extname(filePath).toLowerCase())) return ensureClipPoster(filePath);
+    return youtubePoster(dirname(filePath), basename(filePath, extname(filePath)));
   });
 
   ipcMain.handle('remember-dropped-media', async (_, filePath: string) => {
@@ -2071,8 +2345,63 @@ function setupIpc() {
     return sidecarJson('/api/video/erase-region', payload, 30 * 60 * 1000);
   });
 
-  ipcMain.handle('transcribe-audio', async (_, payload: { path: string; language?: string }) => {
-    return sidecarJson('/api/audio/transcribe', payload, 15 * 60 * 1000);
+  ipcMain.handle('transcribe-audio', async (_, payload: {
+    path: string;
+    language?: string;
+    model_size?: string;
+    thorough?: boolean;
+  }) => {
+    return sidecarJson('/api/audio/transcribe', payload, transcribeSidecarTimeoutMs(payload));
+  });
+
+  ipcMain.handle('ask-transcript', async (_, payload: {
+    question?: string;
+    mode?: string;
+    language?: string;
+    model?: string;
+    segments?: Array<{ start: number; end: number; text: string }>;
+  }) => {
+    return sidecarJson('/api/script/ask-transcript', payload, 20 * 60 * 1000);
+  });
+
+  ipcMain.handle('transcript-models', async () => {
+    return sidecarJson('/api/script/transcript-models', {}, 15_000);
+  });
+
+  ipcMain.handle('compare-transcripts', async (_, payload: {
+    question?: string;
+    language?: string;
+    model?: string;
+    films: Array<{ path: string; name: string; segments: Array<{ start: number; end: number; text: string }> }>;
+  }) => {
+    return sidecarJson('/api/script/compare-transcripts', payload, 40 * 60 * 1000);
+  });
+
+  ipcMain.handle('suggest-theme', async (_, payload: {
+    language?: string;
+    model?: string;
+    themes: Array<{ id: string; name: string }>;
+    segments: Array<{ start: number; end: number; text: string }>;
+  }) => {
+    return sidecarJson('/api/script/suggest-theme', payload, 8 * 60 * 1000);
+  });
+
+  ipcMain.handle('file-theme', async (_, payload: {
+    language?: string;
+    model?: string;
+    name: string;
+    film_name?: string;
+    prior: Array<{ path: string; film: string; start: number; index: number; claim: string; text?: string }>;
+    segments: Array<{ start: number; end: number; text: string }>;
+  }) => {
+    return sidecarJson('/api/script/file-theme', payload, 20 * 60 * 1000);
+  });
+
+  ipcMain.handle('translate-transcript', async (_, payload: {
+    lines: string[];
+    target?: string;
+  }) => {
+    return sidecarJson('/api/script/translate-transcript', payload, 20 * 60 * 1000);
   });
 
   ipcMain.handle('analyze-video', async (_, payload: {
@@ -2081,9 +2410,12 @@ function setupIpc() {
     scene_detect?: boolean;
     language?: string;
     use_cache?: boolean;
+    analysis_profile?: 'narration' | 'deep';
+    llm_provider?: 'ollama' | 'lm_studio';
   }) => {
-    // Vision captions during analysis need the Ollama server up (no-op otherwise).
-    await prepareOllamaForScript(broadcast).catch(() => { /* captions degrade gracefully */ });
+    if (payload.llm_provider !== 'lm_studio') {
+      await prepareOllamaForScript(broadcast).catch(() => { /* captions degrade gracefully */ });
+    }
     return sidecarJson('/api/video/analyze', payload, 60 * 60 * 1000);
   });
 
@@ -2096,11 +2428,18 @@ function setupIpc() {
     return res.json();
   });
 
-  ipcMain.handle('get-video-analyze-cache', async (_, videoPath: string) => {
+  ipcMain.handle('get-video-analyze-cache', async (
+    _,
+    videoPath: string,
+    analysisProfile?: 'narration' | 'deep',
+    llmProvider?: 'ollama' | 'lm_studio',
+  ) => {
     const ready = await ensureSidecarReady();
     if (!ready.ok) return { status: 'miss', context: null };
     try {
-      const url = `${SIDECAR_URL}/api/video/analyze/cache?video_path=${encodeURIComponent(videoPath)}`;
+      const profile = analysisProfile === 'deep' ? 'deep' : 'narration';
+      const provider = llmProvider === 'lm_studio' ? 'lm_studio' : 'ollama';
+      const url = `${SIDECAR_URL}/api/video/analyze/cache?video_path=${encodeURIComponent(videoPath)}&analysis_profile=${profile}&llm_provider=${provider}`;
       const res = await net.fetch(url, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) return { status: 'miss', context: null };
       return res.json();
@@ -2274,8 +2613,7 @@ function setupIpc() {
     if (existsSync(audioDir)) {
       for (const name of readdirSync(audioDir)) {
         if (!isAudioExtension(name)) continue;
-        // Temp files from speech lock / fit — not library clips or voice samples.
-        if (/^(lock|fit)-/i.test(name)) continue;
+        if (/^(tts|lock|fit|vo)[-_]/i.test(name)) continue;
         let filePath = join(audioDir, name);
         if (TRANSCODE_AUDIO_EXTS.has(extname(name).toLowerCase())) {
           try {
@@ -2297,6 +2635,38 @@ function setupIpc() {
       audio,
       voice_path: existsSync(voicePath) ? voicePath : null,
     };
+  });
+
+  ipcMain.handle('get-intelligence', async () => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) {
+      return { ok: false, error: ready.error || 'Sidecar unavailable' };
+    }
+    const getJson = async (path: string) => {
+      const res = await net.fetch(`${SIDECAR_URL}${path}`, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    };
+    try {
+      const [hardware, runtime, registry, videoChoice, talkingChoice, compare] = await Promise.all([
+        getJson('/api/intelligence/hardware'),
+        getJson('/api/intelligence/runtime'),
+        getJson('/api/intelligence/registry'),
+        sidecarJson('/api/intelligence/select', { task: 'image_to_video', mode: 'best' }, 30_000),
+        sidecarJson('/api/intelligence/select', { task: 'lip_sync', mode: 'best' }, 30_000),
+        getJson('/api/intelligence/compare'),
+      ]);
+      return {
+        ok: true,
+        hardware,
+        runtime,
+        registry,
+        selection: { image_to_video: videoChoice, lip_sync: talkingChoice },
+        compare,
+      };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
   });
 
   ipcMain.handle('prepare-library-audio', async (_, filePath: string) => {
@@ -2638,6 +3008,12 @@ function setupIpc() {
     invalidateVoiceProfileCache();
     return result;
   });
+
+  ipcMain.handle('probe-speech', async (_, payload: {
+    text: string;
+    speaker_path?: string;
+    language?: string;
+  }) => sidecarJson('/api/audio/speech-probe', payload, 10 * 60 * 1000));
 
   ipcMain.handle('synthesize-voice', async (_, payload: {
     text: string;

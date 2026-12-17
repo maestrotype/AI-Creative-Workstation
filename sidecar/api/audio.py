@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+import array
 import asyncio
 import json
 import os
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
@@ -155,11 +157,18 @@ class PrepareTextRequest(BaseModel):
     apply_stress: bool = True
 
 
+class SpeechProbeRequest(BaseModel):
+    text: str
+    speaker_path: Optional[str] = None
+    language: str = "ru"
+
+
 class TtsRequest(BaseModel):
     text: str
     language: str = "ru"
     skip_prepare: bool = False
     prepared_text: Optional[str] = None
+    speaker_path: Optional[str] = None
 
 
 class TimelineRequest(BaseModel):
@@ -369,7 +378,17 @@ def _coqui_available(*, refresh: bool = False) -> bool:
     return _clone_python(refresh=refresh) is not None
 
 
-def _run_xtts_clone(text: str, dest: str, language: str) -> None:
+def _speaker_file(path: Optional[str]) -> str:
+    speaker = os.path.expanduser((path or "").strip() or SPEAKER_WAV)
+    if not os.path.isfile(speaker) or os.path.getsize(speaker) <= 44:
+        raise HTTPException(
+            status_code=400,
+            detail="Образец голоса пуст или отсутствует. Выберите запись на экране ролика.",
+        )
+    return speaker
+
+
+def _run_xtts_clone(text: str, dest: str, language: str, speaker: Optional[str] = None) -> None:
     py = _clone_python()
     if not py:
         raise HTTPException(
@@ -377,6 +396,7 @@ def _run_xtts_clone(text: str, dest: str, language: str) -> None:
             detail="Voice clone is not installed. The Mac system voice is no longer used as a stand-in.",
         )
     worker = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tts_clone.py")
+    speaker_file = _speaker_file(speaker)
     with _tts_lock:
         if _tts_job.get("active"):
             raise HTTPException(status_code=409, detail="Another voiceover is already running.")
@@ -390,7 +410,7 @@ def _run_xtts_clone(text: str, dest: str, language: str) -> None:
         )
     try:
         proc = subprocess.Popen(
-            [py, worker, SPEAKER_WAV, dest, language, text],
+            [py, worker, speaker_file, dest, language, text],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -766,7 +786,7 @@ def synthesize_voice(request: TtsRequest):
     raw = (request.text or "").strip()
     if not raw:
         raise HTTPException(status_code=400, detail="text is required")
-    _assert_valid_speaker()
+    speaker = _speaker_file(request.speaker_path)
     if not _coqui_available():
         raise HTTPException(status_code=503, detail="CLONE_ENGINE_MISSING")
 
@@ -774,16 +794,305 @@ def synthesize_voice(request: TtsRequest):
     os.makedirs(AUDIO_DIR, exist_ok=True)
     # New path every time: the timeline caches audio by file path, so rewriting
     # the same wav left the old pronunciation on A1.
-    dest = _audio_out(f"tts-{int(time.time() * 1000)}", "wav")
+    dest = _audio_out(f"tts-{int(time.time() * 1000)}", "wav", processing=True)
     lang = _tts_language(tts_text, request.language or "en")
-    _run_xtts_clone(tts_text, dest, lang)
+    _run_xtts_clone(tts_text, dest, lang, speaker)
     return {
         "status": "completed",
         "file_path": dest,
         "engine": "xtts",
         "spoken_text": tts_text,
+        "duration_sec": round(audio_duration_sec(dest), 3),
         "preparation": prep_meta,
     }
+
+
+def _wav_levels(path: str) -> Dict[str, Any]:
+    with wave.open(path, "rb") as handle:
+        frames = handle.getnframes()
+        rate = handle.getframerate() or 1
+        channels = handle.getnchannels()
+        width = handle.getsampwidth()
+        raw = handle.readframes(frames)
+    duration = round(frames / rate, 3)
+    if width != 2 or not raw:
+        return {
+            "sample_rate": rate,
+            "channels": channels,
+            "duration_sec": duration,
+            "peak_db": None,
+            "rms_db": None,
+        }
+    samples = array.array("h")
+    samples.frombytes(raw[: len(raw) - (len(raw) % 2)])
+    if not samples:
+        return {
+            "sample_rate": rate,
+            "channels": channels,
+            "duration_sec": duration,
+            "peak_db": None,
+            "rms_db": None,
+        }
+    peak = max(abs(sample) for sample in samples) / 32768.0
+    mean_sq = sum(sample * sample for sample in samples) / len(samples)
+    rms = (mean_sq ** 0.5) / 32768.0
+
+    def db(value: float) -> Optional[float]:
+        if value <= 1e-9:
+            return None
+        import math
+        return round(20.0 * math.log10(value), 2)
+
+    return {
+        "sample_rate": rate,
+        "channels": channels,
+        "duration_sec": duration,
+        "peak_db": db(peak),
+        "rms_db": db(rms),
+    }
+
+
+def _russian_say_voice() -> Optional[str]:
+    try:
+        proc = subprocess.run(
+            ["say", "-v", "?"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in (proc.stdout or "").splitlines():
+        if "ru_RU" not in line:
+            continue
+        name = line.split()[0] if line.split() else ""
+        if name:
+            return name
+    return None
+
+
+def _rewrite_clean_wav(src: str, dest: str) -> None:
+    """Drop afconvert's FLLR chunk and play back at 48 kHz stereo."""
+    blob = open(src, "rb").read()
+    if blob[0:4] != b"RIFF":
+        raise RuntimeError("system voice is not a wav")
+    pos = 12
+    rate = 22050
+    channels = 1
+    pcm = b""
+    while pos + 8 <= len(blob):
+        kind = blob[pos:pos + 4]
+        size = int.from_bytes(blob[pos + 4:pos + 8], "little")
+        body = blob[pos + 8:pos + 8 + size]
+        if kind == b"fmt " and len(body) >= 16:
+            channels = int.from_bytes(body[2:4], "little") or 1
+            rate = int.from_bytes(body[4:8], "little") or 22050
+        elif kind == b"data":
+            pcm = body
+            break
+        pos += 8 + size + (size % 2)
+    if not pcm or len(pcm) < 2:
+        raise RuntimeError("system voice has no samples")
+    samples = array.array("h")
+    samples.frombytes(pcm[: len(pcm) - (len(pcm) % 2)])
+    if channels > 1:
+        samples = array.array("h", samples[::channels])
+    target = 48000
+    if rate != target and samples:
+        span = len(samples)
+        out_n = max(1, int(round(span * target / rate)))
+        mixed = array.array("h")
+        for index in range(out_n):
+            pos_f = index * (span - 1) / max(1, out_n - 1)
+            left = int(pos_f)
+            right = min(span - 1, left + 1)
+            frac = pos_f - left
+            mixed.append(int(samples[left] * (1 - frac) + samples[right] * frac))
+        samples = mixed
+    stereo = array.array("h")
+    for sample in samples:
+        stereo.append(sample)
+        stereo.append(sample)
+    with wave.open(dest, "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(target)
+        handle.writeframes(stereo.tobytes())
+
+
+def _system_russian_wav(text: str, dest: str) -> Dict[str, Any]:
+    voice = _russian_say_voice()
+    if not voice:
+        return {
+            "engine": "macos-say",
+            "available": False,
+            "error": "На этом Mac нет русского системного голоса (ru_RU).",
+        }
+    aiff = dest + ".aiff"
+    try:
+        subprocess.run(
+            ["say", "-v", voice, "-o", aiff, text],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        subprocess.run(
+            ["afconvert", "-f", "WAVE", "-d", "LEI16@22050", aiff, dest],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        return {
+            "engine": "macos-say",
+            "voice": voice,
+            "available": False,
+            "error": str(exc)[:300],
+        }
+    finally:
+        if os.path.isfile(aiff):
+            os.remove(aiff)
+    if not os.path.isfile(dest):
+        return {"engine": "macos-say", "voice": voice, "available": False, "error": "system wav missing"}
+    play = dest.replace(".wav", "-play.wav")
+    try:
+        _rewrite_clean_wav(dest, play)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "engine": "macos-say",
+            "voice": voice,
+            "available": False,
+            "error": str(exc)[:300],
+        }
+    return {
+        "engine": "macos-say",
+        "voice": voice,
+        "available": True,
+        "file_path": dest,
+        "play_path": play,
+        "split_sentences": False,
+        "processed": False,
+        "note": "Системный голос macOS, не клон образца.",
+        **_wav_levels(play),
+    }
+
+
+def _run_xtts_probe(text: str, speaker: str, language: str, out_dir: str) -> Dict[str, Any]:
+    py = _clone_python()
+    if not py:
+        raise HTTPException(status_code=503, detail="CLONE_ENGINE_MISSING")
+    worker = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tts_probe.py")
+    fd, job_path = tempfile.mkstemp(prefix="speech-probe-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(
+            {"speaker": speaker, "text": text, "language": language, "out_dir": out_dir},
+            handle,
+            ensure_ascii=False,
+        )
+    with _tts_lock:
+        if _tts_job.get("active"):
+            raise HTTPException(status_code=409, detail="Another voiceover is already running.")
+        _set_tts_job(
+            active=True,
+            stage="starting",
+            percent=3,
+            detail="Starting speech probe",
+            started_at=time.time(),
+            error=None,
+        )
+    last_line = ""
+    try:
+        proc = subprocess.Popen(
+            [py, worker, job_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            last_line = line
+            if line.startswith("{") and '"progress"' in line:
+                try:
+                    payload = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                _set_tts_job(
+                    active=True,
+                    stage=str(payload.get("stage") or "working"),
+                    percent=int(payload.get("percent") or 0),
+                    detail=str(payload.get("detail") or ""),
+                    started_at=_tts_job.get("started_at") or time.time(),
+                )
+        proc.wait()
+        try:
+            payload = json.loads(last_line) if last_line.startswith("{") else {}
+        except json.JSONDecodeError:
+            payload = {}
+        if proc.returncode != 0 or not payload.get("ok"):
+            raw = str(payload.get("error") or last_line or "speech probe failed")[:500]
+            _set_tts_job(active=False, stage="error", error=raw)
+            raise HTTPException(status_code=500, detail=raw)
+        _set_tts_job(active=False, stage="done", percent=100, detail="Probe ready")
+        return payload
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        _set_tts_job(active=False, stage="error", error=str(exc)[:500])
+        raise HTTPException(status_code=500, detail=str(exc)[:500]) from exc
+    finally:
+        if os.path.isfile(job_path):
+            os.remove(job_path)
+
+
+@router.post("/audio/speech-probe")
+def speech_probe(request: SpeechProbeRequest):
+    """Raw speech only. Does not start Wan, lip-sync, or the video mux."""
+    text = (request.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="text is required")
+    if not _coqui_available():
+        raise HTTPException(status_code=503, detail="CLONE_ENGINE_MISSING")
+    speaker = os.path.expanduser((request.speaker_path or "").strip() or SPEAKER_WAV)
+    if not os.path.isfile(speaker) or os.path.getsize(speaker) <= 44:
+        raise HTTPException(status_code=400, detail="Образец голоса пуст или отсутствует.")
+    try:
+        if audio_duration_sec(speaker) < 0.5:
+            raise HTTPException(status_code=400, detail="Образец голоса короче 0.5 сек.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Не удалось прочитать образец: {exc}") from exc
+
+    from tts_stress import closed_line
+
+    spoken = closed_line(text)
+    stamp = str(int(time.time() * 1000))
+    out_dir = os.path.join(AUDIO_DIR, "_speech-lab", stamp)
+    os.makedirs(out_dir, exist_ok=True)
+    lang = _tts_language(spoken, request.language or "ru")
+    xtts = _run_xtts_probe(spoken, speaker, lang, out_dir)
+    system = _system_russian_wav(spoken, os.path.join(out_dir, "system.wav"))
+    takes = list(xtts.get("takes") or [])
+    takes.append(system)
+    report = {
+        "status": "completed",
+        "text": text,
+        "spoken_text": spoken,
+        "language": lang,
+        "speaker_path": speaker,
+        "folder": out_dir,
+        "note": "Исходный WAV — сразу после модели. В плеере копия 48 кГц, её браузер умеет играть. Wan и Ampixa не запускались.",
+        "takes": takes,
+    }
+    with open(os.path.join(out_dir, "probe.json"), "w", encoding="utf-8") as handle:
+        json.dump(report, handle, ensure_ascii=False, indent=2)
+    return report
 
 
 def _run_xtts_batch(job: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -890,7 +1199,7 @@ def synthesize_batch(request: TtsBatchRequest):
         items.append({
             "index": item.index,
             "text": spoken,
-            "file_path": _audio_out(f"vo-{stamp}-{i:03d}", "wav"),
+            "file_path": _audio_out(f"vo-{stamp}-{i:03d}", "wav", processing=True),
         })
 
     if not items:
@@ -1457,6 +1766,7 @@ class TranscribeAudioRequest(BaseModel):
     path: str
     language: str = ""
     model_size: str = "small"
+    thorough: bool = False
 
 
 _WHISPER_SIZES = {"tiny", "base", "small", "medium", "large-v3"}
@@ -1475,6 +1785,7 @@ def transcribe_audio_route(body: TranscribeAudioRequest):
         os.path.expanduser(body.path.strip()),
         language=lang,
         model_size=size,
+        thorough=body.thorough,
     )
     warnings = result.get("warnings") or []
     if "FILE_NOT_FOUND" in warnings:

@@ -124,7 +124,7 @@ def main() -> int:
         return 2
 
     from tts_audio import finish_speech
-    from tts_stress import mix_stressed_segment, needs_stress_engine
+    from tts_stress import render_spoken
 
     results = []
     total = len(items)
@@ -142,45 +142,22 @@ def main() -> int:
         # word whose stress was marked. The mark only changes vowel length.
         torch.manual_seed(seed)
 
-        if needs_stress_engine(text):
-            def say_plain(part: str, _seed: int = seed) -> np.ndarray:
-                torch.manual_seed(_seed)
-                spoken = model.inference(
-                    text=part,
-                    language=language,
-                    gpt_cond_latent=gpt_cond_latent,
-                    speaker_embedding=speaker_embedding,
-                    temperature=TEMPERATURE,
-                    repetition_penalty=REPETITION_PENALTY,
-                    top_k=TOP_K,
-                    top_p=TOP_P,
-                    enable_text_splitting=True,
-                )
-                return np.asarray(spoken["wav"], dtype="float32")
+        def say_clause(part: str, _seed: int = seed) -> np.ndarray:
+            torch.manual_seed(_seed)
+            spoken = model.inference(
+                text=part,
+                language=language,
+                gpt_cond_latent=gpt_cond_latent,
+                speaker_embedding=speaker_embedding,
+                temperature=TEMPERATURE,
+                repetition_penalty=REPETITION_PENALTY,
+                top_k=TOP_K,
+                top_p=TOP_P,
+                enable_text_splitting=False,
+            )
+            return np.asarray(spoken["wav"], dtype="float32")
 
-            wav = finish_speech(mix_stressed_segment(text, say_plain), OUTPUT_SR)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            sf.write(dest, wav, OUTPUT_SR, subtype="PCM_16")
-            results.append({
-                "index": item.get("index", i),
-                "file_path": dest,
-                "duration_sec": round(len(wav) / OUTPUT_SR, 3),
-                "skipped": False,
-            })
-            continue
-
-        out = model.inference(
-            text=text,
-            language=language,
-            gpt_cond_latent=gpt_cond_latent,
-            speaker_embedding=speaker_embedding,
-            temperature=TEMPERATURE,
-            repetition_penalty=REPETITION_PENALTY,
-            top_k=TOP_K,
-            top_p=TOP_P,
-            enable_text_splitting=True,
-        )
-        wav = finish_speech(np.asarray(out["wav"], dtype="float32"), OUTPUT_SR)
+        wav = finish_speech(render_spoken(text, say_clause, OUTPUT_SR), OUTPUT_SR)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         sf.write(dest, wav, OUTPUT_SR, subtype="PCM_16")
         results.append({

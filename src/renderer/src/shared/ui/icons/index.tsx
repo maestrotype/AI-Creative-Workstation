@@ -114,6 +114,16 @@ export const CubeIcon = createIcon(
   </>,
 );
 
+export const TextIcon = createIcon(
+  'TextIcon',
+  <>
+    <path d="M5 5h14" />
+    <path d="M5 10h14" />
+    <path d="M5 15h9" />
+    <path d="M5 20h6" />
+  </>,
+);
+
 export const FilmIcon = createIcon(
   'FilmIcon',
   <>

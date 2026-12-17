@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 
 import {
   VIDEO_PROVIDERS,
@@ -8,10 +9,12 @@ import {
   type VideoProviderSpec,
 } from '../../model/videoCapability';
 import type { ReferenceImage } from '../../../../shared/ui/IntentInput/IntentInput';
-import { videoToFrame } from '../../../../shared/ui/IntentInput/IntentInput';
+import { mediaFilesFromClipboard, videoToFrame } from '../../../../shared/ui/IntentInput/IntentInput';
 import type { GenerationFormat } from '../../api/generationApi';
 import type { VideoShotMode } from '../../store/createStore';
 import { toAssetUrl } from '../../../video/model/directorMedia';
+import { isVoiceSampleClip } from '../../../assets/model/audioClipKind';
+import { useMediaLibraryStore } from '../../../assets/store/mediaLibraryStore';
 import styles from './KreaVideoPanel.module.css';
 
 interface KreaVideoPanelProps {
@@ -29,6 +32,8 @@ interface KreaVideoPanelProps {
   onShotModeChange: (mode: VideoShotMode) => void;
   spokenLine: string;
   onSpokenLineChange: (line: string) => void;
+  voiceSamplePath: string;
+  onVoiceSampleChange: (path: string) => void;
   onGenerate: () => void;
   canGenerate: boolean;
   readyModelIds: readonly string[];
@@ -144,6 +149,8 @@ export function KreaVideoPanel({
   onShotModeChange,
   spokenLine,
   onSpokenLineChange,
+  voiceSamplePath,
+  onVoiceSampleChange,
   onGenerate,
   canGenerate,
   readyModelIds,
@@ -161,6 +168,16 @@ export function KreaVideoPanel({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement>(null);
+  const audioClips = useMediaLibraryStore((s) => s.audioClips);
+  const savedVoicePath = useMediaLibraryStore((s) => s.voicePath);
+  const loadLibrary = useMediaLibraryStore((s) => s.loadLibrary);
+  const voiceSamples = audioClips.filter((clip) => isVoiceSampleClip(clip.name));
+  const activeVoicePath = voiceSamplePath || savedVoicePath || '';
+
+  useEffect(() => {
+    void loadLibrary();
+  }, [loadLibrary]);
 
   const activeSpec = useMemo(
     () => VIDEO_PROVIDERS.find((p) => p.id === activeModelId) ?? VIDEO_PROVIDERS[0],
@@ -240,7 +257,11 @@ export function KreaVideoPanel({
   // Add files — never FileReader whole videos or multi‑MB camera JPEGs (hangs Electron).
   const addFiles = useCallback(
     async (files: FileList | File[]) => {
-      const list = Array.from(files).filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+      const list = Array.from(files).filter((f) => (
+        f.type.startsWith('image/')
+        || f.type.startsWith('video/')
+        || /\.(png|jpe?g|webp|gif|bmp|mp4|mov|m4v|webm|mkv)$/i.test(f.name)
+      ));
       if (!list.length) return;
 
       setAttachBusy(true);
@@ -315,9 +336,18 @@ export function KreaVideoPanel({
     if (e.dataTransfer?.files) void addFiles(e.dataTransfer.files);
   };
 
-  const handlePaste = (e: ClipboardEvent<HTMLDivElement>) => {
-    if (e.clipboardData?.files) void addFiles(e.clipboardData.files);
-  };
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('textarea, input, [contenteditable="true"]')) return;
+      const files = mediaFilesFromClipboard(event.clipboardData);
+      if (!files.length) return;
+      event.preventDefault();
+      void addFiles(files);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addFiles]);
 
   const imageRefs = useMemo(
     () => referenceImages.filter(isUsableImageRef),
@@ -450,7 +480,7 @@ export function KreaVideoPanel({
   const heroIsVideo = heroRef?.kind === 'video';
 
   return (
-    <div className={styles.studioContainer} onPaste={handlePaste}>
+    <div className={styles.studioContainer}>
       {/* ── Left Area: Large Canvas / Reference View ───────────────── */}
       <div className={styles.canvasArea} onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
         <div className={styles.canvasHeader}>
@@ -478,9 +508,9 @@ export function KreaVideoPanel({
           ) : (
             <div className={styles.dropPlaceholder}>
               <span className={styles.dropIcon}>🖼️</span>
-              <span className={styles.dropText}>Перетащите кадр или фото сюда</span>
+              <span className={styles.dropText}>Перетащите кадр или вставьте Ctrl+V</span>
               <span className={styles.dropSubtext}>
-                Или нажмите «+» в карточке References справа, чтобы добавить кадр из фильма и фото лица
+                Фото и видео из буфера обмена. «+» справа — файл с диска.
               </span>
             </div>
           )}
@@ -769,9 +799,49 @@ export function KreaVideoPanel({
               className={styles.spokenInput}
               value={spokenLine}
               onChange={(e) => onSpokenLineChange(e.target.value)}
-              placeholder="Что персонаж говорит. После ролика эти слова можно сказать своим голосом в монтаже."
+              placeholder="Что персонаж произносит. Эти слова озвучиваются на готовом ролике."
               rows={2}
             />
+          </label>
+          <label className={styles.spokenLabel}>
+            Голос
+            <div className={styles.voiceRow}>
+              <select
+                className={styles.voiceSelect}
+                value={voiceSamplePath}
+                onChange={(e) => onVoiceSampleChange(e.target.value)}
+              >
+                <option value="">
+                  {savedVoicePath ? `Текущий образец · ${savedVoicePath.split('/').pop()}` : 'Образец не выбран'}
+                </option>
+                {voiceSamples.map((clip) => (
+                  <option key={clip.path} value={clip.path}>{clip.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={styles.voiceListen}
+                disabled={!activeVoicePath}
+                onClick={() => {
+                  const audio = voiceAudioRef.current;
+                  if (!audio || !activeVoicePath) return;
+                  audio.src = `${toAssetUrl(activeVoicePath)}?v=${Date.now()}`;
+                  void audio.play();
+                }}
+              >
+                Слушать
+              </button>
+              <Link
+                className={styles.voiceCheck}
+                to={`/speech?sample=${encodeURIComponent(activeVoicePath)}&line=${encodeURIComponent(spokenLine)}`}
+              >
+                Проверить фразу
+              </Link>
+            </div>
+            <p className={styles.voiceNote}>
+              Этим голосом озвучивается реплика. Проверка произношения не запускает видео.
+            </p>
+            <audio ref={voiceAudioRef} preload="none" />
           </label>
         </div>
 
@@ -864,7 +934,7 @@ export function KreaVideoPanel({
           {activeSpec.pricePerSec > 0
             ? `Облако · около $${(activeSpec.pricePerSec * durationSec).toFixed(2)} за ${durationSec.toFixed(0)} с`
             : 'Локальная модель · без оплаты'}
-          {spokenLine.trim() ? ' · реплика уйдёт в монтаж для своего голоса' : ''}
+          {spokenLine.trim() ? ' · реплика будет озвучена на ролике' : ''}
         </p>
       </div>
 

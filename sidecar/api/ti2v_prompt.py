@@ -103,11 +103,12 @@ def prepare_wan_prompt(user: str, *, translate: bool = True) -> dict:
         want_speak = bool(_SPEAK.search(raw) or _SPEAK.search(english))
         phases: list[str] = []
         if want_stand:
-            # I2V cannot pull back to reveal legs. Ask for an in-frame rise only.
+            # A locked frame plus "head lifts" sends the skull out of the top.
             phases.append(
-                "Within the existing camera framing, the exact same person pushes "
-                "upward from the low pose: shoulders and torso rise, the head lifts, "
-                "weight shifts up. Do not zoom out, do not change the shot size."
+                "The person only shifts weight in place. The entire head stays inside "
+                "the frame for every moment: forehead, hair, ears and the same space "
+                "above the head as in the reference. Do not lift the head out of frame, "
+                "do not crop the top of the head, do not zoom in."
             )
         if want_speak:
             # Neural lip-sync owns the mouth. A baked grin leaves the lips open
@@ -120,16 +121,22 @@ def prepare_wan_prompt(user: str, *, translate: bool = True) -> dict:
             phases.append(
                 "The person forms a clear natural smile with visible, stable teeth."
             )
-        if want_smile and want_speak:
-            phases.append(
-                "The smile is in the eyes and cheeks, while the lips stay closed enough to speak."
+        mouth_negative = ""
+        if want_speak:
+            mouth_negative = (
+                "open mouth, teeth, grin, smile, talking, speaking, lip movement, "
+                "deformed lips, extra teeth, asymmetric mouth"
             )
         if not phases:
             phases.append(
                 "The person keeps the requested natural expression with subtle head "
                 "motion and blinking."
             )
-        framing = "Keep the camera framing of the reference image. "
+        framing = (
+            "Keep the exact framing of the reference image, including the full body "
+            "that is already visible. Do not zoom in. The top of the head must stay "
+            "fully visible. "
+        )
         wan = (
             f"{framing}"
             + " ".join(phases)
@@ -142,6 +149,7 @@ def prepare_wan_prompt(user: str, *, translate: bool = True) -> dict:
             "english": english,
             "source": source,
             "user": raw,
+            "negative": mouth_negative,
         }
 
     # Shot templates already name the reference product and a reliable camera move.

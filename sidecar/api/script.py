@@ -326,3 +326,198 @@ def translate_script_route(request: ScriptTranslateRequest):
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"lines": lines}
+
+
+class TranscriptLineIn(BaseModel):
+    start: float = 0
+    end: float = 0
+    text: str = ""
+
+
+class AskTranscriptRequest(BaseModel):
+    question: str = ""
+    mode: str = "search"
+    language: str = "ru"
+    model: str = ""
+    segments: list[TranscriptLineIn] = Field(default_factory=list)
+    ollama_model: str = DEFAULT_OLLAMA_MODEL
+
+
+@router.post("/script/ask-transcript")
+def ask_transcript_route(request: AskTranscriptRequest):
+    """What the recording is about, or whether a word or concept is spoken."""
+    from api.generation import (
+        cancel_idle_release,
+        clear_runtime_job,
+        release_heavy_for_other_work,
+        run_on_gpu_blocking,
+        set_runtime_job,
+    )
+    import time as _time
+
+    from transcript_ask import ask_transcript
+
+    cancel_idle_release()
+    set_runtime_job(
+        active=True,
+        kind="script",
+        stage="llm",
+        percent=30,
+        detail="reading the transcript",
+        model_id="lm-studio",
+        started_at=_time.time(),
+        error=None,
+        cancel=False,
+    )
+    try:
+        try:
+            run_on_gpu_blocking(release_heavy_for_other_work)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[script] heavy-model release skipped: {exc}", flush=True)
+        return ask_transcript(
+            request.question,
+            request.mode,
+            request.language,
+            [segment.model_dump() for segment in request.segments],
+            request.model,
+        )
+    finally:
+        clear_runtime_job()
+
+
+class TranslateTranscriptRequest(BaseModel):
+    lines: list[str] = Field(default_factory=list)
+    target: str = "ru"
+
+
+@router.post("/script/translate-transcript")
+def translate_transcript_route(request: TranslateTranscriptRequest):
+    """Translate the pulled speech. Same number of lines, in the chosen language."""
+    from transcript_ask import translate_transcript
+
+    target = request.target if request.target in ("ru", "en", "uk") else "ru"
+    try:
+        lines = translate_transcript(request.lines, target)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"lines": lines}
+
+
+class CompareFilmIn(BaseModel):
+    path: str = ""
+    name: str = ""
+    segments: list[TranscriptLineIn] = Field(default_factory=list)
+
+
+class CompareTranscriptsRequest(BaseModel):
+    question: str = ""
+    language: str = "ru"
+    model: str = ""
+    films: list[CompareFilmIn] = Field(default_factory=list)
+
+
+@router.post("/script/transcript-models")
+def transcript_models_route():
+    """Text models downloaded in LM Studio, larger Qwen first."""
+    from transcript_ask import analysis_models
+
+    return {"models": analysis_models()}
+
+
+@router.post("/script/compare-transcripts")
+def compare_transcripts_route(request: CompareTranscriptsRequest):
+    """Claims from each recording, then agreements, conflicts, and one-sided points."""
+    from api.generation import (
+        cancel_idle_release,
+        clear_runtime_job,
+        release_heavy_for_other_work,
+        run_on_gpu_blocking,
+        set_runtime_job,
+    )
+    import time as _time
+
+    from transcript_ask import compare_transcripts
+
+    cancel_idle_release()
+    set_runtime_job(
+        active=True,
+        kind="script",
+        stage="llm",
+        percent=20,
+        detail="comparing recordings",
+        model_id="lm-studio",
+        started_at=_time.time(),
+        error=None,
+        cancel=False,
+    )
+    try:
+        try:
+            run_on_gpu_blocking(release_heavy_for_other_work)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[script] heavy-model release skipped: {exc}", flush=True)
+        return compare_transcripts(
+            request.question,
+            request.language,
+            [film.model_dump() for film in request.films],
+            request.model,
+        )
+    finally:
+        clear_runtime_job()
+
+
+class ThemeRef(BaseModel):
+    id: str = ""
+    name: str = ""
+
+
+class SuggestThemeRequest(BaseModel):
+    language: str = "ru"
+    model: str = ""
+    themes: list[ThemeRef] = Field(default_factory=list)
+    segments: list[TranscriptLineIn] = Field(default_factory=list)
+
+
+class FiledClaimIn(BaseModel):
+    path: str = ""
+    film: str = ""
+    start: float = 0
+    index: int = 0
+    claim: str = ""
+    text: str = ""
+
+
+class FileThemeRequest(BaseModel):
+    language: str = "ru"
+    model: str = ""
+    name: str = ""
+    film_name: str = ""
+    prior: list[FiledClaimIn] = Field(default_factory=list)
+    segments: list[TranscriptLineIn] = Field(default_factory=list)
+
+
+@router.post("/script/suggest-theme")
+def suggest_theme_route(request: SuggestThemeRequest):
+    """Pick an approved theme title, or propose a new one, from this recording."""
+    from transcript_ask import suggest_theme
+
+    return suggest_theme(
+        request.language,
+        [segment.model_dump() for segment in request.segments],
+        [theme.model_dump() for theme in request.themes],
+        request.model,
+    )
+
+
+@router.post("/script/file-theme")
+def file_theme_route(request: FileThemeRequest):
+    """Claims from this recording for one theme, set beside claims already filed."""
+    from transcript_ask import file_theme
+
+    return file_theme(
+        request.language,
+        request.name,
+        [segment.model_dump() for segment in request.segments],
+        [item.model_dump() for item in request.prior],
+        request.film_name,
+        request.model,
+    )

@@ -3,7 +3,7 @@
  *
  * Attach reference photos via paperclip, drag-and-drop, or paste (Ctrl/Cmd+V).
  */
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode } from 'react';
 
 import { ArrowUpIcon, PaperclipIcon, XIcon } from '../icons';
@@ -34,7 +34,9 @@ const MAX_EDGE = 1280;
 const DEFAULT_MAX_PHOTOS = 4;
 
 function isImageFile(file: File): boolean {
-  return file.type.startsWith('image/') || IMAGE_TYPES.has(file.type);
+  return file.type.startsWith('image/')
+    || IMAGE_TYPES.has(file.type)
+    || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
 }
 
 function isVideoFile(file: File): boolean {
@@ -50,8 +52,8 @@ function filesFromList(list: FileList | File[] | null | undefined): File[] {
   return Array.from(list).filter(isMediaFile);
 }
 
-function filesFromClipboard(event: ClipboardEvent): File[] {
-  const dt = event.clipboardData;
+export function mediaFilesFromClipboard(data: DataTransfer | null): File[] {
+  const dt = data;
   if (!dt) return [];
   const fromFiles = filesFromList(dt.files);
   if (fromFiles.length > 0) return fromFiles;
@@ -210,12 +212,18 @@ export function IntentInput({
     if (canSubmit) onSubmit();
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLDivElement>): void {
-    const images = filesFromClipboard(event);
-    if (images.length === 0) return;
-    event.preventDefault();
-    void ingestFiles(images);
-  }
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('textarea, input, [contenteditable="true"]')) return;
+      const images = mediaFilesFromClipboard(event.clipboardData);
+      if (images.length === 0) return;
+      event.preventDefault();
+      void ingestFiles(images);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
 
   function handleDrop(event: DragEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -224,7 +232,7 @@ export function IntentInput({
   }
 
   return (
-    <div className={styles.wrapper} onPaste={handlePaste}>
+    <div className={styles.wrapper}>
       <form
         className={`${styles.field} ${isDragOver ? styles.fieldDrop : ''}`}
         aria-busy={isDisabled || undefined}

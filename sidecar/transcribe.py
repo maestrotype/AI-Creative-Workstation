@@ -51,6 +51,7 @@ def transcribe_media(
     language: Optional[str] = None,
     model_size: str = "small",
     on_progress: ProgressFn = None,
+    thorough: bool = False,
 ) -> Dict[str, Any]:
     """Transcribe a voice message, audio file, or video. ffmpeg extracts the speech."""
     path = (media_path or "").strip()
@@ -61,7 +62,13 @@ def transcribe_media(
             "full_text": "",
             "warnings": ["FILE_NOT_FOUND"],
         }
-    return transcribe_video(path, language=language, model_size=model_size, on_progress=on_progress)
+    return transcribe_video(
+        path,
+        language=language,
+        model_size=model_size,
+        on_progress=on_progress,
+        thorough=thorough,
+    )
 
 
 def transcribe_video(
@@ -69,6 +76,7 @@ def transcribe_video(
     language: Optional[str] = None,
     model_size: str = "small",
     on_progress: ProgressFn = None,
+    thorough: bool = False,
 ) -> Dict[str, Any]:
     """Return transcript payload or empty segments with warnings."""
     warnings: List[str] = []
@@ -131,14 +139,16 @@ def transcribe_video(
             on_progress("transcribe", 55, "Transcribing speech")
 
         lang = language if language and language not in ("auto", "unknown") else None
-        segments_iter, info = model.transcribe(
-            wav_path,
-            language=lang,
-            beam_size=5,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 700},
-            condition_on_previous_text=True,
-        )
+        # VAD drops quiet asides. A full read of the recording keeps them.
+        transcribe_kwargs: Dict[str, Any] = {
+            "language": lang,
+            "beam_size": 5,
+            "vad_filter": not thorough,
+            "condition_on_previous_text": not thorough,
+        }
+        if not thorough:
+            transcribe_kwargs["vad_parameters"] = {"min_silence_duration_ms": 700}
+        segments_iter, info = model.transcribe(wav_path, **transcribe_kwargs)
 
         segments: List[Dict[str, Any]] = []
         for seg in segments_iter:

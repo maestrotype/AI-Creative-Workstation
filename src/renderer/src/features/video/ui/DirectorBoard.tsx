@@ -256,6 +256,10 @@ type DirectorSnap = {
   voiceoverProgress: { stage: string; percent: number; detail: string };
   setVoiceoverExpanded: (expanded: boolean) => void;
   openVoiceover: () => void;
+  videoAnalysisProfile: 'narration' | 'deep';
+  setVideoAnalysisProfile: (profile: 'narration' | 'deep') => void;
+  videoLlmProvider: 'ollama' | 'lm_studio';
+  setVideoLlmProvider: (provider: 'ollama' | 'lm_studio') => void;
   analyzeVoiceover: () => void;
   reanalyzeVoiceover: () => void;
   splitByAnalysis: () => void;
@@ -590,6 +594,8 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
   const assembledPreviewRef = useRef(assembledPreview);
   assembledPreviewRef.current = assembledPreview;
   const [voiceoverBusy, setVoiceoverBusy] = useState(false);
+  const [videoAnalysisProfile, setVideoAnalysisProfile] = useState<'narration' | 'deep'>('narration');
+  const [videoLlmProvider, setVideoLlmProvider] = useState<'ollama' | 'lm_studio'>('lm_studio');
   const [voiceoverError, setVoiceoverError] = useState<string | null>(null);
   const [voiceoverProgress, setVoiceoverProgress] = useState({ stage: 'idle', percent: 0, detail: '' });
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
@@ -806,22 +812,29 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
   useEffect(() => {
     const path = voiceoverSource?.path ?? voiceover.sourcePath;
     if (!path || voiceover.analysis || productStillPath || !window.api?.getVideoAnalyzeCache) return;
-    void window.api.getVideoAnalyzeCache(path).then((cached) => {
+    void window.api.getVideoAnalyzeCache(path, videoAnalysisProfile, videoLlmProvider).then((cached) => {
       if (cached.status !== 'hit' || !cached.context) return;
       const cachedDur = Number(cached.context.duration_sec) || 0;
       const fileDur = voiceoverSource?.durationSec ?? 0;
       if (fileDur >= 20 && cachedDur > 0 && cachedDur < fileDur * 0.4) return;
+      const ctx = cached.context as unknown as VideoAnalysisContext;
+      if (ctx.analysis_profile) {
+        setVideoAnalysisProfile(ctx.analysis_profile);
+      }
+      if (ctx.llm_provider) {
+        setVideoLlmProvider(ctx.llm_provider);
+      }
       setVoiceover((prev) => ({
         ...prev,
         sourcePath: path,
         sourceBinId: voiceoverSource?.binId ?? prev.sourceBinId,
-        analysis: cached.context as unknown as VideoAnalysisContext,
+        analysis: ctx,
         status: prev.script ? prev.status : 'analyzed',
       }));
     }).catch(() => {
       /* ignore */
     });
-  }, [voiceoverSource?.path, voiceoverSource?.binId, voiceover.sourcePath, voiceover.analysis, voiceover.script, voiceover.status]);
+  }, [voiceoverSource?.path, voiceoverSource?.binId, voiceover.sourcePath, voiceover.analysis, voiceover.script, voiceover.status, videoAnalysisProfile, videoLlmProvider]);
 
   useEffect(() => () => {
     if (voiceoverPollRef.current) clearInterval(voiceoverPollRef.current);
@@ -2246,6 +2259,8 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         scene_detect: true,
         language: 'auto',
         use_cache: !force,
+        analysis_profile: videoAnalysisProfile,
+        llm_provider: videoLlmProvider,
       });
       const ctx = result.context as unknown as VideoAnalysisContext & { from_cache?: boolean };
       setVoiceover((prev) => ({
@@ -4610,6 +4625,10 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     voiceoverProgress,
     setVoiceoverExpanded,
     openVoiceover,
+    videoAnalysisProfile,
+    setVideoAnalysisProfile,
+    videoLlmProvider,
+    setVideoLlmProvider,
     analyzeVoiceover: () => { void analyzeVoiceover(false); },
     reanalyzeVoiceover,
     splitByAnalysis,

@@ -71,7 +71,7 @@ export function AudioWorkspace(): ReactNode {
         <VoiceoverSection />
       ) : (
         <button type="button" className={styles.toolPrimary} onClick={() => { void d.openVoiceover(); }}>
-          Открыть сценарий и синхронизацию
+          {d.t('video.audio_open_analyze')}
         </button>
       )}
     </div>

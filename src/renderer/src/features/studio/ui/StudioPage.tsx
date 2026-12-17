@@ -8,6 +8,7 @@ import { CATALOG_ENGINES, ENGINE_FAMILIES, type EngineFamily } from '../model/en
 import { safeStudioFrom, studioReturnLabelKey } from '../model/studioReturn';
 import { DownloadProgress, type DownloadProgressState } from './DownloadProgress';
 import { StudioResources, type LoadedResident } from './StudioResources';
+import { IntelligencePanel } from './IntelligencePanel';
 
 interface Model {
   id: string;
@@ -623,6 +624,7 @@ export function StudioPage(): ReactNode {
       ) : null}
 
       <p className={styles.lead}>{t('studio.lead')}</p>
+      <IntelligencePanel />
 
       {resources ? (
         <StudioResources

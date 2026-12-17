@@ -15,8 +15,6 @@ os.environ.setdefault("NUMBA_CACHE_DIR", _numba_cache)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import faulthandler
-import platform
-import psutil
 
 # Dump Python stacks on native crashes (Metal assertions, SIGABRT/SIGSEGV).
 faulthandler.enable()
@@ -29,6 +27,7 @@ from api import script as script_api
 from api import motion as motion_api
 from api import face_swap as face_swap_api
 from api import packer as packer_api
+from api import intelligence as intelligence_api
 
 app = FastAPI(title="AI Creative Workstation Inference Sidecar")
 
@@ -49,6 +48,7 @@ app.include_router(threed_api.router, prefix="/api")
 app.include_router(script_api.router, prefix="/api")
 app.include_router(face_swap_api.router, prefix="/api")
 app.include_router(packer_api.router, prefix="/api")
+app.include_router(intelligence_api.router, prefix="/api")
 
 @app.get("/health")
 def health_check():
@@ -56,11 +56,17 @@ def health_check():
 
 @app.get("/hardware")
 def get_hardware():
+    from intelligence.hardware import static_profile
+
+    profile = static_profile()
     return {
-        "os": platform.system(),
-        "arch": platform.machine(),
-        "memory_gb": round(psutil.virtual_memory().total / (1024**3), 2),
-        "processor": platform.processor(),
+        "os": profile["identity"]["os"],
+        "arch": profile["identity"]["arch"],
+        "memory_gb": profile["memory"]["total_gb"],
+        "processor": profile["identity"]["cpu"],
+        "memory_kind": profile["memory"]["kind"],
+        "vram_bytes": profile["memory"]["vram_bytes"],
+        "unified_bytes": profile["memory"]["unified_bytes"],
     }
 
 if __name__ == "__main__":

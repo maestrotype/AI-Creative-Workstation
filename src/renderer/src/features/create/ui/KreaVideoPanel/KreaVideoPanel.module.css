@@ -393,6 +393,52 @@
   color: #9a9aaa;
 }
 
+.voiceRow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.voiceSelect {
+  flex: 1;
+  min-width: 0;
+  height: 2rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.25);
+  color: #f2f2f4;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 0 8px;
+}
+
+.voiceListen,
+.voiceCheck {
+  height: 2rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: #d0d0d6;
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 0 10px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.voiceNote {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #8d8d98;
+}
+
 .spokenInput {
   width: 100%;
   box-sizing: border-box;

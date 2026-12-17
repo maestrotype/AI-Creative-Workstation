@@ -26,6 +26,7 @@ import type { ReferenceImage } from '../../../shared/ui/IntentInput/IntentInput'
 import { filePathFromAssetUrl } from '../../studio/store/workspaceBridgeStore';
 import { toAssetUrl } from '../../video/model/directorMedia';
 import { modeForMedium } from '../model/videoCapability';
+import { resolveVideoSpeech } from '../model/spokenLine';
 import {
   isJobLikeId,
   isVideoPath,
@@ -60,6 +61,8 @@ interface CreateState {
   referenceImages: ReferenceImage[];
   videoDurationSec: number;
   spokenLine: string;
+  /** Empty means the saved voice sample. A path is the recording for this clip. */
+  voiceSamplePath: string;
   videoShotMode: VideoShotMode;
   setPrompt: (prompt: string) => void;
   setMedium: (medium: CreateMedium) => void;
@@ -69,10 +72,13 @@ interface CreateState {
   setReferenceImages: (images: ReferenceImage[]) => void;
   setVideoDurationSec: (sec: number) => void;
   setSpokenLine: (line: string) => void;
+  setVoiceSamplePath: (path: string) => void;
   setVideoShotMode: (mode: VideoShotMode) => void;
 
   /* ── Generating step ─────────────────────────────────────────── */
   generationProgress: GenerationProgress | null;
+  /** Bumped when a session is discarded so a late result cannot reopen it. */
+  generationEpoch: number;
   cancel: (() => void) | null;
   startGeneration: (stillPath?: string, modelId?: string) => void;
   cancelGeneration: () => void;
@@ -91,7 +97,9 @@ interface CreateState {
   tryVariation: () => void;
   makeClipFromResult: () => void;
   animateFromResult: () => void;
-  /** Back to intent with the same prompt / refs so the user can edit or drop the reference. */
+  /** Blank create screen: no prompt, no reference, no result. */
+  beginNewSession: () => void;
+  /** Same as beginNewSession. Kept for the result and error screens. */
   startOver: () => void;
   /** Open a home-grid still on the result step (variation / download / delete). */
   openFromAsset: (asset: Asset) => void;
@@ -104,7 +112,7 @@ interface CreateState {
 
 const INITIAL: Pick<
   CreateState,
-  'step' | 'prompt' | 'medium' | 'job' | 'format' | 'style' | 'referenceImages' | 'videoDurationSec' | 'spokenLine' | 'videoShotMode' | 'generationProgress' | 'cancel' | 'result' | 'error' | 'clipStillPath'
+  'step' | 'prompt' | 'medium' | 'job' | 'format' | 'style' | 'referenceImages' | 'videoDurationSec' | 'spokenLine' | 'voiceSamplePath' | 'videoShotMode' | 'generationProgress' | 'cancel' | 'result' | 'error' | 'clipStillPath'
 > = {
   step: 'intent',
   prompt: '',
@@ -115,6 +123,7 @@ const INITIAL: Pick<
   referenceImages: [],
   videoDurationSec: 5,
   spokenLine: '',
+  voiceSamplePath: '',
   videoShotMode: 'reference',
   generationProgress: null,
   cancel: null,
@@ -127,6 +136,7 @@ const INITIAL: Pick<
 
 export const useCreateStore = create<CreateState>()((set, get) => ({
   ...INITIAL,
+  generationEpoch: 0,
   onResultReady: null,
 
   /* ── Intent actions ─────────────────────────────────────────── */
@@ -144,22 +154,22 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
   setReferenceImages: (images) => set({ referenceImages: images }),
   setVideoDurationSec: (videoDurationSec) => set({ videoDurationSec }),
   setSpokenLine: (spokenLine) => set({ spokenLine }),
+  setVoiceSamplePath: (voiceSamplePath) => set({ voiceSamplePath }),
   setVideoShotMode: (videoShotMode) => set({ videoShotMode }),
 
   /* ── Generation ─────────────────────────────────────────────── */
   startGeneration: (stillPath, modelId) => {
     const state = get();
-    const { format, style, job, medium, referenceImages, onResultReady, videoDurationSec, spokenLine, videoShotMode } = state;
+    const { format, style, job, medium, referenceImages, onResultReady, videoDurationSec, spokenLine, voiceSamplePath, videoShotMode } = state;
     const videoMode = videoShotMode === 'text' && medium === 'video'
       ? 't2v'
       : modeForMedium(medium);
     let prompt = state.prompt.trim();
-    const line = spokenLine.trim();
-    if ((medium === 'video' || medium === 'animate') && line) {
-      prompt = [
-        prompt,
-        'Персонаж естественно произносит реплику: живая артикуляция и подходящая мимика.',
-      ].filter(Boolean).join('\n');
+    let line = spokenLine.trim();
+    if (medium === 'video' || medium === 'animate') {
+      const resolved = resolveVideoSpeech(prompt, line);
+      prompt = resolved.visual;
+      line = resolved.line;
     }
     if (!prompt) {
       if (videoMode) {
@@ -186,6 +196,8 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
       }
     }
 
+    const epoch = get().generationEpoch;
+    const stillCurrent = () => get().generationEpoch === epoch;
     set({ step: 'generating', generationProgress: null, cancel: null, result: null, error: null });
 
     const still = stillPath ? { path: stillPath } : stillFromState(state);
@@ -198,6 +210,7 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
         {
           prompt,
           spokenLine: line || undefined,
+          speakerPath: voiceSamplePath || undefined,
           format,
           imagePath: videoMode === 't2v' ? undefined : still.path,
           imageDataUrl: videoMode === 't2v' || still.path ? undefined : still.dataUrl,
@@ -205,19 +218,21 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
           modelId: modelId || undefined,
           durationSec: Math.max(1, videoDurationSec || 5),
         },
-        (generationProgress) => set({ generationProgress }),
+        (generationProgress) => { if (stillCurrent()) set({ generationProgress }); },
       )
       : runGeneration(
         { prompt, format, style, job, imageDataUrls: referenceImages.map((img) => img.dataUrl) },
-        (generationProgress) => set({ generationProgress }),
+        (generationProgress) => { if (stillCurrent()) set({ generationProgress }); },
       );
 
     set({ cancel });
 
     promise.then((result) => {
+      if (!stillCurrent()) return;
       set({ step: 'result', result, generationProgress: null, cancel: null });
       onResultReady?.(result);
     }).catch((err: unknown) => {
+      if (!stillCurrent()) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
         set({ step: 'intent', generationProgress: null, cancel: null });
       } else {
@@ -287,15 +302,18 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
     get().startGeneration(still);
   },
 
-  startOver: () => {
+  beginNewSession: () => {
     get().cancel?.();
     set({
-      step: 'intent',
-      generationProgress: null,
-      cancel: null,
-      result: null,
-      error: null,
+      ...INITIAL,
+      voiceSamplePath: get().voiceSamplePath,
+      generationEpoch: get().generationEpoch + 1,
+      onResultReady: get().onResultReady,
     });
+  },
+
+  startOver: () => {
+    get().beginNewSession();
   },
 
   openFromAsset: (asset) => {

@@ -415,8 +415,10 @@
 
 .btnWide,
 .btnPrimaryWide {
+  display: block;
   width: 100%;
   border: 1px solid var(--color-border-default);
+  text-decoration: none;
   background: var(--color-bg-card);
   color: var(--color-text-secondary);
   border-radius: 5px;

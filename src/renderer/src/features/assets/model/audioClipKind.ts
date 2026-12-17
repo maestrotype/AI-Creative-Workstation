@@ -8,6 +8,13 @@ export const AUDIO_KIND_ORDER: readonly AudioClipKind[] = [
   'voiceover',
 ];
 
+const SAMPLE_KINDS = new Set<AudioClipKind>(['mic', 'system', 'imported']);
+
+/** Recordings and imported files. TTS, lock, fit and vo renders are not a voice sample. */
+export function isVoiceSampleClip(name: string): boolean {
+  return SAMPLE_KINDS.has(audioClipKind(name));
+}
+
 export function audioClipKind(name: string): AudioClipKind {
   const stem = name.replace(/\.[^.]+$/, '').toLowerCase();
   if (stem.startsWith('mic-') || stem.startsWith('mic_')) return 'mic';

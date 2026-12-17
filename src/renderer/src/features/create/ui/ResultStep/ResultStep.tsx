@@ -61,13 +61,18 @@ function ResultVideo({ src, label }: { src: string; label: string }): ReactNode 
         className={styles.generatedImage}
         preload="auto"
         playsInline
-        autoPlay
-        loop
-        muted
         controls
         aria-label={label}
         onLoadedMetadata={(event) => {
-          if (event.currentTarget.duration > 0) setLoadError(null);
+          const video = event.currentTarget;
+          video.muted = false;
+          video.volume = 1;
+          if (video.duration > 0) setLoadError(null);
+        }}
+        onPlay={(event) => {
+          const video = event.currentTarget;
+          video.muted = false;
+          video.volume = 1;
         }}
         onError={() => {
           if (playUrl.startsWith('blob:')) {
@@ -270,6 +275,9 @@ export function ResultStep(): ReactNode {
           ? t(isVideoResult ? 'create.clip_unnamed' : 'create.still_unnamed')
           : `"${displayPrompt}"`}
       </p>
+      {result.spokenLine ? (
+        <p className={styles.prompt}>{`«${result.spokenLine}»`}</p>
+      ) : null}
       {isVideoResult ? (
         <>
           <p className={styles.hint}>

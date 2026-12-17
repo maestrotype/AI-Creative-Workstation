@@ -43,6 +43,8 @@ export function IntentStep(): ReactNode {
   const setVideoDurationSec = useCreateStore((s) => s.setVideoDurationSec);
   const spokenLine = useCreateStore((s) => s.spokenLine);
   const setSpokenLine = useCreateStore((s) => s.setSpokenLine);
+  const voiceSamplePath = useCreateStore((s) => s.voiceSamplePath);
+  const setVoiceSamplePath = useCreateStore((s) => s.setVoiceSamplePath);
   const videoShotMode = useCreateStore((s) => s.videoShotMode);
   const setVideoShotMode = useCreateStore((s) => s.setVideoShotMode);
   const startGeneration = useCreateStore((s) => s.startGeneration);
@@ -123,13 +125,6 @@ export function IntentStep(): ReactNode {
     };
   }, [medium]);
 
-  useEffect(() => {
-    if (!useCreateStore.getState().prompt.trim()) {
-      setPrompt(t(`create.placeholder_${useCreateStore.getState().job}`));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const handleMedium = (next: CreateMedium) => {
     if (next === medium) return;
     const placeholders = [
@@ -139,13 +134,7 @@ export function IntentStep(): ReactNode {
     ];
     const current = prompt.trim();
     if (!current || placeholders.includes(current)) {
-      setPrompt(
-        next === 'video'
-          ? t('create.placeholder_video')
-          : next === 'animate'
-            ? t('create.placeholder_animate')
-            : t(`create.placeholder_${job}`),
-      );
+      setPrompt('');
     }
     setMedium(next);
   };
@@ -155,7 +144,7 @@ export function IntentStep(): ReactNode {
     const placeholders = JOBS.map((item) => t(`create.placeholder_${item}`));
     const current = prompt.trim();
     if (!current || placeholders.includes(current)) {
-      setPrompt(t(`create.placeholder_${next}`));
+      setPrompt('');
     }
     setJob(next);
   };
@@ -288,6 +277,8 @@ export function IntentStep(): ReactNode {
           onShotModeChange={setVideoShotMode}
           spokenLine={spokenLine}
           onSpokenLineChange={setSpokenLine}
+          voiceSamplePath={voiceSamplePath}
+          onVoiceSampleChange={setVoiceSamplePath}
           onGenerate={() => { if (canCreate) startGeneration(undefined, activeModelId || undefined); }}
           canGenerate={canCreate}
           readyModelIds={readyModelIds}

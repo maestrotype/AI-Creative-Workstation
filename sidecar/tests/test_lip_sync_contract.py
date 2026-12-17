@@ -85,9 +85,48 @@ class LipSyncContractTests(unittest.TestCase):
                     emotion="happy",
                 ))
 
+            self.assertEqual(result["status"], "degraded")
+            self.assertEqual(result["mode_used"], "neural_unverified")
+            self.assertEqual(result["warnings"], ["LIP_SYNC_MOTION_UNVERIFIED"])
+            self.assertFalse(result["quality"]["lip_sync_applied"])
+            self.assertTrue(os.path.isfile(result["file_path"]))
+
+    def test_neural_success_requires_measured_mouth_motion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = os.path.join(tmp, "video.mp4")
+            audio = os.path.join(tmp, "voice.wav")
+            Path(video).touch()
+            Path(audio).touch()
+
+            def fake_neural(_video, _audio, output, emotion=None):
+                Path(output).touch()
+                return {"elapsed_sec": 1.2, "emotion": emotion}
+
+            def fake_run(command, _fallback):
+                Path(command[-1]).touch()
+
+            with (
+                patch("api.video._video_draft_dir", return_value=tmp),
+                patch("api.video._video_duration_sec", return_value=5.0),
+                patch("api.video._ffmpeg_bin", return_value="ffmpeg"),
+                patch("api.video._run_ffmpeg", side_effect=fake_run),
+                patch("api.talking_head_local.status", return_value={"neural_available": True}),
+                patch("api.talking_head_local.run", side_effect=fake_neural),
+                patch("api.video._mouth_report", return_value={
+                    "warning": None,
+                    "lip_sync_applied": True,
+                    "mode_used": "neural_local",
+                    "mae": 14.0,
+                }),
+            ):
+                result = lip_sync(LipSyncRequest(
+                    video_path=video,
+                    audio_path=audio,
+                    mode="auto",
+                ))
+
             self.assertEqual(result["status"], "completed")
             self.assertEqual(result["mode_used"], "neural_local")
-            self.assertEqual(result["warnings"], [])
             self.assertTrue(result["quality"]["lip_sync_applied"])
 
 

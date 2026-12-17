@@ -60,5 +60,11 @@ export function stillFromState(state: {
   if (path) return { path };
   const photo = state.referenceImages.find((ref) => ref.kind !== 'video');
   if (photo?.dataUrl) return { dataUrl: photo.dataUrl };
+  // A dropped clip is previewed as its poster. Image-to-video needs that frame,
+  // not the mp4 path and not an empty "product photo" error.
+  const poster = state.referenceImages.find(
+    (ref) => ref.kind === 'video' && ref.dataUrl?.startsWith('data:image/'),
+  );
+  if (poster?.dataUrl) return { dataUrl: poster.dataUrl };
   return {};
 }
