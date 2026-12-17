@@ -29,6 +29,14 @@ import {
   setCanvasUserDataRoot,
 } from './canvasFs';
 import { ECOMMERCE_TEMPLATE_ID, type FilmTemplateDraft } from '../shared/filmTemplate';
+import {
+  YOUTUBE_DOWNLOAD_DIR_KEY,
+  assertDownloadDir,
+  defaultYoutubeDownloadDir,
+  parseYtDlpPrint,
+  youtubeDownloadArgs,
+  type YoutubeDownloadKind,
+} from '../shared/youtubeDownload';
 import { registerOllamaIpc, stopOllamaIfStartedByApp, prepareOllamaForScript } from './ollamaEngine';
 
 app.setName('AI Creative Workstation');
@@ -1024,6 +1032,18 @@ function youtubeDir(): string {
   return join(audioLibraryDir(), 'youtube');
 }
 
+function currentYoutubeDownloadDir(): string {
+  const stored = getSettingValue(YOUTUBE_DOWNLOAD_DIR_KEY);
+  if (stored) {
+    try {
+      return assertDownloadDir(stored);
+    } catch {
+      /* a stale setting falls back to the visible default */
+    }
+  }
+  return defaultYoutubeDownloadDir(homedir());
+}
+
 function youtubePoster(dir: string, id: string): string | null {
   const named = ['.jpg', '.jpeg', '.webp', '.png'].map((ext) => join(dir, `${id}${ext}`));
   for (const candidate of named) {
@@ -1095,7 +1115,7 @@ async function youtubeBlockReason(bin: string, id: string): Promise<string> {
   return '';
 }
 
-function runYtDlp(bin: string, args: string[]): Promise<string> {
+function runYtDlp(bin: string, args: string[], timeoutMs = 15 * 60 * 1000): Promise<string> {
   return new Promise((resolveOut, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
@@ -1103,7 +1123,7 @@ function runYtDlp(bin: string, args: string[]): Promise<string> {
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
       reject(new Error('Загрузка с YouTube заняла слишком много времени'));
-    }, 15 * 60 * 1000);
+    }, timeoutMs);
     child.stdout.on('data', (chunk) => { out += String(chunk); });
     child.stderr.on('data', (chunk) => { err += String(chunk); });
     child.on('error', (error) => {
@@ -2274,6 +2294,80 @@ function setupIpc() {
     writeFileSync(join(dir, `${id}.json`), JSON.stringify(saved));
     rememberPickedMedia(filePath);
     return saved;
+  });
+
+  ipcMain.handle('youtube-download-dir', async () => {
+    const dir = currentYoutubeDownloadDir();
+    mkdirSync(dir, { recursive: true });
+    return { dir };
+  });
+
+  ipcMain.handle('pick-youtube-download-dir', async () => {
+    const current = currentYoutubeDownloadDir();
+    mkdirSync(current, { recursive: true });
+    const picked = await dialog.showOpenDialog({
+      title: 'Папка для YouTube',
+      message: 'MP3 и видео сохраняются сюда. В этом окне можно создать новую папку.',
+      defaultPath: current,
+      buttonLabel: 'Выбрать эту папку',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (picked.canceled || !picked.filePaths[0]) return { ok: false as const, dir: current };
+    const dir = assertDownloadDir(picked.filePaths[0]);
+    mkdirSync(dir, { recursive: true });
+    putSettingValue(YOUTUBE_DOWNLOAD_DIR_KEY, dir);
+    return { ok: true as const, dir };
+  });
+
+  ipcMain.handle('download-youtube', async (_, payload: { url?: string; kind?: YoutubeDownloadKind }) => {
+    const id = youtubeVideoId(String(payload?.url || ''));
+    if (!id) throw new Error('Нужна ссылка на ролик YouTube');
+    const kind: YoutubeDownloadKind = payload?.kind === 'video' ? 'video' : 'audio';
+    const dir = currentYoutubeDownloadDir();
+    mkdirSync(dir, { recursive: true });
+    const bin = ytDlpBin();
+    if (!bin) throw new Error('YT_DLP_MISSING');
+    try {
+      ffmpegBin();
+    } catch {
+      throw new Error('FFMPEG_MISSING');
+    }
+    const watch = `https://www.youtube.com/watch?v=${id}`;
+    let stdout = '';
+    try {
+      stdout = await runYtDlp(bin, youtubeDownloadArgs(kind, dir, watch), 45 * 60 * 1000);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const clearer = /video unavailable/i.test(detail) && !/legal complaint|private video|country/i.test(detail)
+        ? await youtubeBlockReason(bin, id)
+        : '';
+      throw new Error(explainYoutubeError(clearer || detail));
+    }
+    const parsed = parseYtDlpPrint(stdout);
+    let filePath = parsed.path;
+    const ext = kind === 'audio' ? '.mp3' : '.mp4';
+    if (!filePath || !existsSync(filePath) || !isInsideDir(filePath, dir)) {
+      const found = readdirSync(dir).find((name) => name.includes(`[${id}]`) && name.toLowerCase().endsWith(ext));
+      if (!found) {
+        throw new Error(kind === 'audio' ? 'Не удалось сохранить MP3' : 'Не удалось сохранить видео');
+      }
+      filePath = join(dir, found);
+    }
+    return {
+      path: filePath,
+      title: parsed.title.replace(/\s+/g, ' ').trim().slice(0, 180) || id,
+      dir,
+      kind,
+    };
+  });
+
+  ipcMain.handle('reveal-path', async (_, filePath: string) => {
+    const resolved = resolve(String(filePath || ''));
+    if (!existsSync(resolved)) return false;
+    const dir = currentYoutubeDownloadDir();
+    if (resolve(dir) !== resolved && !isInsideDir(resolved, dir)) return false;
+    shell.showItemInFolder(resolved);
+    return true;
   });
 
   ipcMain.handle('probe-media-duration', async (_, filePath: string) => {

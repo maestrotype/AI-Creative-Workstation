@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -760,6 +760,11 @@ export function TranscriptPage(): ReactNode {
           {youtubeBusy ? t('transcript.youtube_busy') : t('transcript.youtube_go')}
         </button>
       </form>
+      <p className={styles.youtubeAside}>
+        <Link to={`/assets?tab=media${youtubeUrl.trim() ? `&youtube=${encodeURIComponent(youtubeUrl.trim())}` : ''}`}>
+          {t('transcript.youtube_save')}
+        </Link>
+      </p>
 
       <div className={styles.sourceBar}>
         {films.length > 0 ? (

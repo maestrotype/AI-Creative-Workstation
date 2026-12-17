@@ -162,6 +162,16 @@ const api = {
     title: string;
     poster: string | null;
   }>,
+  youtubeDownloadDir: () => ipcRenderer.invoke('youtube-download-dir') as Promise<{ dir: string }>,
+  pickYoutubeDownloadDir: () => ipcRenderer.invoke('pick-youtube-download-dir') as Promise<{ ok: boolean; dir: string }>,
+  downloadYoutube: (payload: { url: string; kind: 'audio' | 'video' }) =>
+    ipcRenderer.invoke('download-youtube', payload) as Promise<{
+      path: string;
+      title: string;
+      dir: string;
+      kind: 'audio' | 'video';
+    }>,
+  revealPath: (filePath: string) => ipcRenderer.invoke('reveal-path', filePath) as Promise<boolean>,
   probeMediaDuration: (filePath: string) => ipcRenderer.invoke('probe-media-duration', filePath) as Promise<number>,
   mediaPoster: (filePath: string) => ipcRenderer.invoke('media-poster', filePath) as Promise<string | null>,
   matchProductFootage: (stillPath: string, videoPath: string) =>

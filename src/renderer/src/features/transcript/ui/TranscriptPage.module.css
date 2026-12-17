@@ -53,6 +53,15 @@
   opacity: 0.55;
 }
 
+.youtubeAside {
+  margin: 0;
+  font-size: var(--text-caption);
+}
+
+.youtubeAside a {
+  color: var(--color-text-secondary);
+}
+
 .sourceBar {
   display: flex;
   flex-direction: column;

@@ -10,6 +10,7 @@ import { AssetCard } from '../../home/ui/AssetCard/AssetCard';
 import { useHomeStore } from '../../home/store/homeStore';
 import { attachGeneratedToFilm } from '../../projects/model/attachToFilm';
 import { useCreateStore } from '../../create/store/createStore';
+import { YoutubeGrab } from './YoutubeGrab';
 import styles from './AssetsPage.module.css';
 
 export function MediaLibrary(): ReactNode {
@@ -79,6 +80,7 @@ export function MediaLibrary(): ReactNode {
 
   return (
     <section className={styles.mediaSection}>
+      <YoutubeGrab />
       <div className={styles.mediaHead}>
         <div>
           <h2 className={styles.mediaTitle}>{t('assets.media_title')}</h2>

@@ -333,6 +333,15 @@ interface Window {
     deleteGeneratedStill: (sourcePath: string) => Promise<boolean>;
     pickVideo: () => Promise<string | null>;
     importYoutube: (url: string) => Promise<{ path: string; title: string; poster: string | null }>;
+    youtubeDownloadDir: () => Promise<{ dir: string }>;
+    pickYoutubeDownloadDir: () => Promise<{ ok: boolean; dir: string }>;
+    downloadYoutube: (payload: { url: string; kind: 'audio' | 'video' }) => Promise<{
+      path: string;
+      title: string;
+      dir: string;
+      kind: 'audio' | 'video';
+    }>;
+    revealPath: (filePath: string) => Promise<boolean>;
     probeMediaDuration: (filePath: string) => Promise<number>;
     mediaPoster: (filePath: string) => Promise<string | null>;
     matchProductFootage: (stillPath: string, videoPath: string) => Promise<{ match: boolean; reason?: string }>;
