@@ -41,7 +41,7 @@ def main() -> int:
         }))
         return 2
 
-    from tts_stress import mix_stressed_segment, needs_stress_engine
+    from tts_stress import render_spoken
 
     try:
         emit("import", 8, "Loading Coqui TTS")
@@ -59,19 +59,20 @@ def main() -> int:
     emit("synthesizing", 72, "Generating speech in your voice")
     import numpy as np
 
-    if needs_stress_engine(text):
-        def say_plain(part: str) -> np.ndarray:
-            return np.asarray(
-                tts.tts(text=part, speaker_wav=speaker, language=language),
-                dtype="float32",
-            )
-
-        wav = mix_stressed_segment(text, say_plain)
-    else:
-        wav = np.asarray(
-            tts.tts(text=text, speaker_wav=speaker, language=language),
+    def say_clause(part: str) -> np.ndarray:
+        # Keep the whole line in one pass. Default sentence splitting makes the
+        # second clause colder and less clear than the first.
+        return np.asarray(
+            tts.tts(
+                text=part,
+                speaker_wav=speaker,
+                language=language,
+                split_sentences=False,
+            ),
             dtype="float32",
         )
+
+    wav = render_spoken(text, say_clause, 24000)
     from tts_audio import finish_speech
 
     wav = finish_speech(wav, 24000)

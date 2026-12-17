@@ -39,13 +39,20 @@ export function IntentStep(): ReactNode {
   const setStyle = useCreateStore((s) => s.setStyle);
   const referenceImages = useCreateStore((s) => s.referenceImages);
   const setReferenceImages = useCreateStore((s) => s.setReferenceImages);
+  const videoDurationSec = useCreateStore((s) => s.videoDurationSec);
+  const setVideoDurationSec = useCreateStore((s) => s.setVideoDurationSec);
+  const spokenLine = useCreateStore((s) => s.spokenLine);
+  const setSpokenLine = useCreateStore((s) => s.setSpokenLine);
+  const voiceSamplePath = useCreateStore((s) => s.voiceSamplePath);
+  const setVoiceSamplePath = useCreateStore((s) => s.setVoiceSamplePath);
+  const videoShotMode = useCreateStore((s) => s.videoShotMode);
+  const setVideoShotMode = useCreateStore((s) => s.setVideoShotMode);
   const startGeneration = useCreateStore((s) => s.startGeneration);
   const [readyModels, setReadyModels] = useState<ReadyModel[]>([]);
   const [activeModelId, setActiveModelId] = useState<string>('');
   const [engineStatus, setEngineStatus] = useState<'ready' | 'starting' | 'error' | 'stopped'>('starting');
   const [engineRestarting, setEngineRestarting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [durationSec, setDurationSec] = useState(5);
 
   const refreshEngine = async () => {
     if (!window.api?.getEngineStatus) {
@@ -118,13 +125,6 @@ export function IntentStep(): ReactNode {
     };
   }, [medium]);
 
-  useEffect(() => {
-    if (!useCreateStore.getState().prompt.trim()) {
-      setPrompt(t(`create.placeholder_${useCreateStore.getState().job}`));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const handleMedium = (next: CreateMedium) => {
     if (next === medium) return;
     const placeholders = [
@@ -134,13 +134,7 @@ export function IntentStep(): ReactNode {
     ];
     const current = prompt.trim();
     if (!current || placeholders.includes(current)) {
-      setPrompt(
-        next === 'video'
-          ? t('create.placeholder_video')
-          : next === 'animate'
-            ? t('create.placeholder_animate')
-            : t(`create.placeholder_${job}`),
-      );
+      setPrompt('');
     }
     setMedium(next);
   };
@@ -150,7 +144,7 @@ export function IntentStep(): ReactNode {
     const placeholders = JOBS.map((item) => t(`create.placeholder_${item}`));
     const current = prompt.trim();
     if (!current || placeholders.includes(current)) {
-      setPrompt(t(`create.placeholder_${next}`));
+      setPrompt('');
     }
     setJob(next);
   };
@@ -166,8 +160,8 @@ export function IntentStep(): ReactNode {
     setPickerOpen(false);
   };
 
-  const hasStill = referenceImages.some((ref) => ref.kind !== 'video' && (ref.sourcePath || ref.dataUrl));
-  const needsStill = medium !== 'image';
+  const hasStill = referenceImages.some((ref) => ref.sourcePath || ref.dataUrl);
+  const needsStill = medium === 'animate' || (medium === 'video' && videoShotMode !== 'text');
   const engineReady = engineStatus === 'ready';
   const canCreate = prompt.trim().length > 0 && Boolean(activeModelId) && (!needsStill || hasStill) && engineReady;
   const titleKey = medium === 'video'
@@ -275,10 +269,16 @@ export function IntentStep(): ReactNode {
           onModelChange={handleModelSelect}
           referenceImages={referenceImages}
           onReferencesChange={setReferenceImages}
-          durationSec={durationSec}
-          onDurationChange={setDurationSec}
+          durationSec={videoDurationSec}
+          onDurationChange={setVideoDurationSec}
           format={format}
           onFormatChange={setFormat}
+          shotMode={videoShotMode}
+          onShotModeChange={setVideoShotMode}
+          spokenLine={spokenLine}
+          onSpokenLineChange={setSpokenLine}
+          voiceSamplePath={voiceSamplePath}
+          onVoiceSampleChange={setVoiceSamplePath}
           onGenerate={() => { if (canCreate) startGeneration(undefined, activeModelId || undefined); }}
           canGenerate={canCreate}
           readyModelIds={readyModelIds}

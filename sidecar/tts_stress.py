@@ -26,6 +26,96 @@ def needs_stress_engine(text: str) -> bool:
     return bool(_PLUS_VOWEL.search(text or ""))
 
 
+_CLAUSE_SPLIT = re.compile(r"(\s+[—–-]\s+|[.!?…]+)")
+# Short dialogue stays one XTTS call. A cold second call swallows consonants.
+_MAX_SINGLE_CHARS = 180
+
+
+def closed_line(text: str) -> str:
+    """Finish the line. XTTS smears the last vowel when the phrase has no stop."""
+    line = speakable_line(text)
+    if line and line[-1] not in ".!?…":
+        line += "."
+    return line
+
+
+def speakable_line(text: str) -> str:
+    """Letters and punctuation for the voice. Stress plus-signs are not spoken."""
+    cleaned = (text or "").replace("+", "")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    cleaned = re.sub(r"\s*[—–]\s*", " — ", cleaned)
+    cleaned = re.sub(r"\s+-\s+", " — ", cleaned)
+    return cleaned.strip(" ,;:")
+
+
+def _as_sentence(text: str, end: str = ".") -> str:
+    cleaned = speakable_line(text)
+    if not cleaned:
+        return ""
+    cleaned = cleaned.rstrip(" ,;:.!?…")
+    if not cleaned:
+        return ""
+    mark = end if end in ".!?…" else "."
+    return cleaned + mark
+
+
+def clause_plan(text: str) -> list[tuple[str, float]]:
+    """Short lines stay one utterance. Long VO splits on stop/dash, not on stress."""
+    cleaned = speakable_line(text)
+    if not cleaned:
+        return []
+    stops = len(re.findall(r"[.!?…]+", cleaned))
+    if len(cleaned) <= _MAX_SINGLE_CHARS and stops <= 2:
+        line = cleaned if cleaned[-1] in ".!?…" else cleaned + "."
+        return [(line, 0.0)]
+
+    parts = _CLAUSE_SPLIT.split(cleaned)
+    plans: list[tuple[str, float]] = []
+    buf = ""
+    for part in parts:
+        if not part:
+            continue
+        if _CLAUSE_SPLIT.fullmatch(part):
+            if "—" in part or "–" in part or re.fullmatch(r"\s+-\s+", part):
+                sentence = _as_sentence(buf, ".")
+                pause = 0.18
+            elif "?" in part:
+                sentence = _as_sentence(buf, "?")
+                pause = 0.28
+            elif "!" in part:
+                sentence = _as_sentence(buf, "!")
+                pause = 0.22
+            else:
+                sentence = _as_sentence(buf, ".")
+                pause = 0.2
+            if sentence:
+                plans.append((sentence, pause))
+            buf = ""
+        else:
+            buf += part
+    tail = _as_sentence(buf)
+    if tail:
+        plans.append((tail, 0.0))
+    return plans
+
+
+def render_spoken(text: str, say, sr: int = OUTPUT_SR) -> np.ndarray:
+    """Prefer one synthesis so the second phrase stays as clear as the first."""
+    plans = clause_plan(text)
+    if not plans:
+        return np.zeros(1, dtype="float32")
+    chunks: list[np.ndarray] = []
+    for sentence, pause in plans:
+        wav = np.asarray(say(sentence), dtype="float32").reshape(-1)
+        if wav.size:
+            chunks.append(wav)
+        if pause > 0:
+            chunks.append(np.zeros(int(pause * sr), dtype="float32"))
+    if not chunks:
+        return np.zeros(1, dtype="float32")
+    return np.concatenate(chunks)
+
+
 def stress_pieces(text: str) -> list[tuple[str, bool]]:
     """Plain runs stay whole. A marked word is its own piece, still for the same voice."""
     raw = text or ""

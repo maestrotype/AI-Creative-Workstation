@@ -13,6 +13,7 @@ import { toAssetUrl } from '../model/directorMedia';
 import { TrackMixer } from './TrackMixer';
 import { CalloutEditor } from './CalloutEditor';
 import { SegmentPronunciationFix } from './SegmentPronunciationFix';
+import { AnalyzeOptionsPanel } from './AnalyzeOptionsPanel';
 import vp from './VideoPage.module.css';
 import s from './VideoPipelineShell.module.css';
 
@@ -291,14 +292,17 @@ function StageAnalyze(): ReactNode {
   const ctx = d.voiceover.analysis;
   const busy = d.voiceoverBusy;
   const canAnalyze = Boolean(d.voiceoverSource?.path) && !busy;
+  const deep = d.videoAnalysisProfile === 'deep';
+  const doc = ctx?.document;
 
   return (
     <div className={s.stageBody}>
       <p className={vp.hintTight}>{d.t('video.pipe_analyze_howto')}</p>
       <p className={vp.hintTight}>{d.t('video.pipe_v1_screencast_hint')}</p>
+      <AnalyzeOptionsPanel disabled={busy} />
       <SourceRow />
       <div className={vp.toolRow}>
-        {ctx && !busy && !ctx.warnings?.includes('VISION_MODEL_MISSING') && !ctx.warnings?.includes('VISION_CAPTION_FAILED') ? (
+        {ctx && !busy && !ctx.warnings?.includes('VISION_MODEL_MISSING') && !ctx.warnings?.includes('VISION_CAPTION_FAILED') && !ctx.warnings?.includes('LM_STUDIO_UNAVAILABLE') ? (
           <span className={vp.voAnalyzeReady}>{d.t('video.vo_analyze_ready')}</span>
         ) : (
           <button type="button" className={vp.toolPrimary} onClick={d.analyzeVoiceover} disabled={!canAnalyze}>
@@ -337,6 +341,49 @@ function StageAnalyze(): ReactNode {
           {ctx.warnings?.includes('WHISPER_NOT_INSTALLED') ? (
             <p className={vp.hintTight}>{d.t('video.vo_whisper_missing')}</p>
           ) : null}
+          {(ctx.analysis_profile === 'deep' || deep) ? (
+            <details className={vp.voDetails} open>
+              <summary>{d.t('video.pipe_video_document')}</summary>
+              {doc?.available && doc.summary ? (
+                <div className={vp.sceneBody}>
+                  {doc.one_liner ? <p className={vp.output}>{doc.one_liner}</p> : null}
+                  <p className={vp.hintTight}>{doc.summary}</p>
+                  {doc.audience ? <p className={vp.hintTight}>{doc.audience}</p> : null}
+                  {doc.visual_vs_spoken ? <p className={vp.hintTight}>{doc.visual_vs_spoken}</p> : null}
+                  {doc.topics?.length ? (
+                    <>
+                      <strong>{d.t('video.pipe_video_document_topics')}</strong>
+                      <ul className={vp.transcriptList}>
+                        {doc.topics.map((topic) => (
+                          <li key={topic}>{topic}</li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : null}
+                  {doc.key_moments?.length ? (
+                    <>
+                      <strong>{d.t('video.pipe_video_document_moments')}</strong>
+                      <ul className={vp.transcriptList}>
+                        {doc.key_moments.map((moment) => (
+                          <li key={`${moment.start_sec}-${moment.label}`}>
+                            <span className={vp.ts}>
+                              {formatTimecode(moment.start_sec)}
+                              {' – '}
+                              {formatTimecode(moment.end_sec)}
+                            </span>
+                            {moment.label}
+                            {moment.why_it_matters ? ` — ${moment.why_it_matters}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : null}
+                </div>
+              ) : (
+                <p className={vp.hintTight}>{d.t('video.pipe_video_document_unavailable')}</p>
+              )}
+            </details>
+          ) : null}
           <details className={vp.voDetails} open>
             <summary>{d.t('video.pipe_scene_analysis')}</summary>
             <ul className={vp.scenes}>
@@ -362,7 +409,14 @@ function StageAnalyze(): ReactNode {
                       {formatTimecode(beat.start)} – {formatTimecode(beat.end)}
                       {beat.narration_recommended === false ? ` · ${d.t('video.pipe_beat_pause')}` : ` · ${d.t('video.pipe_beat_speak')}`}
                     </strong>
-                    <span>{beat.visual_summary || beat.user_doing || '—'}</span>
+                    <span>
+                      {beat.detailed_description || beat.visual_summary || beat.user_doing || '—'}
+                    </span>
+                    {beat.on_screen_text?.length ? (
+                      <span className={vp.hintTight}>
+                        {beat.on_screen_text.join(' · ')}
+                      </span>
+                    ) : null}
                   </div>
                 </li>
               ))}
@@ -383,6 +437,9 @@ function StageAnalyze(): ReactNode {
           ) : (
             <p className={vp.hintTight}>{d.t('video.pipe_visual_empty')}</p>
           )}
+          {!busy && ctx.warnings?.includes('LM_STUDIO_UNAVAILABLE') ? (
+            <p className={vp.error}>{d.t('video.pipe_lm_studio_missing')}</p>
+          ) : null}
           {!busy && (ctx.warnings?.includes('VISION_MODEL_MISSING') || ctx.warnings?.includes('VISION_CAPTION_FAILED')) ? (
             <p className={vp.error}>{d.t('video.pipe_vision_missing')}</p>
           ) : null}

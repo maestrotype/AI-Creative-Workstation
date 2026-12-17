@@ -461,6 +461,11 @@ def _run_ti2v(request: VideoGenRequest, job_id: str):
     else:
         detail = "Wan 2.2 TI2V"
     frames_n = mlx_ti2v.frames_for_duration(request.duration_sec, request.num_frames)
+    try:
+        from intelligence.hardware import runtime_snapshot
+        runtime_note = runtime_snapshot()
+    except Exception:
+        runtime_note = {}
     generation.set_runtime_job(
         active=True,
         kind="video",
@@ -496,9 +501,14 @@ def _run_ti2v(request: VideoGenRequest, job_id: str):
     if dropped:
         print(f"[motion] freed {dropped} pipeline(s) before TI2V", flush=True)
     generation.set_runtime_job(stage="infer", percent=12, detail=detail)
+    negative = WAN_NEG
+    extra_negative = (prepared.get("negative") or "").strip()
+    if extra_negative:
+        negative = f"{WAN_NEG}, {extra_negative}"
     mlx_ti2v.run_ti2v(
         image_path=request.image_path or "",
         prompt=prepared["wan"],
+        negative_prompt=negative,
         dest=dest,
         model_id=request.model_id,
         seed=seed,
@@ -516,6 +526,9 @@ def _run_ti2v(request: VideoGenRequest, job_id: str):
 
         quality.update(_identity_vs_source(Image.open(still_path), frames))
     quality["num_frames_requested"] = frames_n
+    if runtime_note:
+        quality["memory_pressure"] = runtime_note.get("pressure")
+        quality["available_bytes"] = runtime_note.get("available_bytes")
     quality["seed"] = seed
     quality["prompt_wan"] = prepared["wan"]
     quality["prompt_intent"] = prepared["intent"]

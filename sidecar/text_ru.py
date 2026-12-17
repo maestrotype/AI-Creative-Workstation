@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
 import unicodedata
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -462,9 +464,72 @@ def _get_accentizer() -> Tuple[Any, bool, Optional[str]]:
         return None, False, _stress_error
 
 
+def _tts_venv_python() -> Optional[str]:
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name in ("python3", "python"):
+        path = os.path.join(here, ".venv-tts", "bin", name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _running_inside_tts_venv(venv_python: str) -> bool:
+    try:
+        return os.path.samefile(sys.executable, venv_python)
+    except OSError:
+        return os.path.abspath(sys.executable) == os.path.abspath(venv_python)
+
+
+def _add_stress_via_tts_venv(text: str) -> Optional[Tuple[str, List[str]]]:
+    """RUAccent is reliable in the XTTS 3.11 venv; system Python may break ONNX."""
+    venv_python = _tts_venv_python()
+    if not venv_python or _running_inside_tts_venv(venv_python):
+        return None
+    payload = json.dumps({"text": text}, ensure_ascii=False)
+    script = (
+        "import json,sys\n"
+        "from text_ru import add_stress\n"
+        "payload=json.load(sys.stdin)\n"
+        "stressed,warnings=add_stress(payload.get('text') or '')\n"
+        "json.dump({'stressed':stressed,'warnings':warnings},sys.stdout,ensure_ascii=False)\n"
+    )
+    try:
+        completed = subprocess.run(
+            [venv_python, "-c", script],
+            input=payload,
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            timeout=180,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None if isinstance(exc, OSError) else (text, [f"STRESS_VENV_TIMEOUT: {exc}"])
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "stress venv failed").strip()
+        return text, [f"STRESS_VENV_FAILED: {detail[:200]}"]
+    try:
+        data = json.loads(completed.stdout or "{}")
+    except json.JSONDecodeError:
+        return text, ["STRESS_VENV_BAD_JSON"]
+    stressed = str(data.get("stressed") or text)
+    warnings = [str(item) for item in (data.get("warnings") or [])]
+    return stressed, warnings
+
+
 def add_stress(text: str) -> Tuple[str, List[str]]:
     """Return text with RUAccent + marks and any warnings."""
     warnings: List[str] = []
+    venv_python = _tts_venv_python()
+    # Prefer the TTS venv when the API process is not already that interpreter.
+    if venv_python and not _running_inside_tts_venv(venv_python):
+        via_venv = _add_stress_via_tts_venv(text)
+        if via_venv is not None:
+            stressed, venv_warnings = via_venv
+            if "+" in stressed or not venv_warnings:
+                return stressed, venv_warnings
+            warnings.extend(venv_warnings)
+
     accentizer, ok, err = _get_accentizer()
     if not ok:
         if err:
@@ -590,6 +655,40 @@ def apply_xtts_user_stress(text: str) -> str:
     return text
 
 
+def _optional_plus_word_pattern(surface: str) -> re.Pattern[str]:
+    """Match a word even when automatic stress already inserted + before vowels."""
+    parts: List[str] = []
+    for char in surface:
+        if char.lower() in _RU_VOWELS or char.lower() == "ё":
+            parts.append(r"\+?" + re.escape(char))
+        else:
+            parts.append(re.escape(char))
+    body = "".join(parts)
+    return re.compile(rf"(?<![\w\u0400-\u04FF]){body}(?![\w\u0400-\u04FF+])", re.IGNORECASE)
+
+
+def apply_lexicon_stress_overrides(text: str) -> str:
+    """User lexicon stress wins over automatic + marks on the same surface word."""
+    if not text:
+        return text
+    out = text
+    entries = load_lexicon_entries()
+    for word in sorted(entries, key=len, reverse=True):
+        entry = entries[word]
+        if not entry.stress or "+" not in entry.stress:
+            continue
+        surface = to_spoken_text(entry.spoken) or word
+        if entry.stress.replace("+", "").lower() != surface.lower():
+            continue
+        marked = entry.stress
+
+        def repl(match: re.Match[str], form: str = marked) -> str:
+            return _with_source_case(to_spoken_text(match.group(0)), form)
+
+        out = _optional_plus_word_pattern(surface).sub(repl, out)
+    return out
+
+
 def prepare_text(
     text: str,
     language: str = "auto",
@@ -627,12 +726,19 @@ def prepare_text(
     if apply_stress:
         stressed, stress_warnings = add_stress(normalized)
         warnings.extend(stress_warnings)
-        accentizer, ok, _ = _get_accentizer()
-        stress_available = ok and accentizer is not None
+        # Available when marks landed or the TTS venv/local accentizer is present.
+        stress_available = ("+" in stressed) or (_tts_venv_python() is not None)
+        if not stress_available:
+            accentizer, ok, _ = _get_accentizer()
+            stress_available = ok and accentizer is not None
 
-    base = apply_lexicon_spoken(to_spoken_text(stressed))
-    spoken = apply_xtts_user_stress(base)
-    marked = _paint_user_stress(base)
+    # Keep + marks for the vowel-lengthening TTS engine. Stripping them made
+    # Russian stress inaudible even when RUAccent marked every word.
+    spoken = to_xtts_text(stressed)
+    spoken = apply_lexicon_stress_overrides(spoken)
+    if "+" not in spoken:
+        spoken = apply_xtts_user_stress(to_spoken_text(spoken))
+    marked = _plus_to_acute(spoken) if "+" in spoken else _paint_user_stress(to_spoken_text(spoken))
 
     return {
         "original": original,
@@ -648,5 +754,8 @@ def prepare_text(
 
 
 def stress_status() -> Dict[str, Any]:
+    if _tts_venv_python() is not None:
+        # TTS venv is the production path for RUAccent + XTTS.
+        return {"available": True, "error": None, "engine": "tts_venv"}
     _, ok, err = _get_accentizer()
-    return {"available": ok, "error": err}
+    return {"available": ok, "error": err, "engine": "local" if ok else None}

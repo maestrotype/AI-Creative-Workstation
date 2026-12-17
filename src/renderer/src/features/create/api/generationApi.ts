@@ -34,6 +34,8 @@ export interface GenerationOptions {
 
 export interface VideoGenerationOptions {
   readonly prompt: string;
+  readonly spokenLine?: string;
+  readonly speakerPath?: string;
   readonly format: GenerationFormat;
   readonly modelId?: string;
   readonly imagePath?: string;
@@ -50,7 +52,7 @@ const VIDEO_PROGRESS_MESSAGES: readonly string[] = [
   'Reading the still…',
   'Planning motion…',
   'Drawing frames…',
-  'Encoding the clip…',
+  'Encoding the clip and adding speech…',
 ];
 
 export interface GenerationProgress {
@@ -238,6 +240,8 @@ export function runVideoGeneration(
       }
       const data = await window.api.generateVideo({
         prompt: options.prompt,
+        spoken_line: options.spokenLine,
+        speaker_path: options.speakerPath,
         format: options.format,
         duration_sec: options.durationSec ?? 5,
         model_id: options.modelId,
@@ -257,6 +261,10 @@ export function runVideoGeneration(
       return {
         id: data.job_id,
         prompt: options.prompt,
+        spokenLine: options.spokenLine?.trim() || undefined,
+        voiceApplied: data.voice_applied,
+        lipSyncMode: data.lip_sync_mode,
+        postWarnings: data.postgen_warnings,
         thumbnailUrl: assetUrl,
         createdAt: new Date().toISOString(),
         kind: 'video',

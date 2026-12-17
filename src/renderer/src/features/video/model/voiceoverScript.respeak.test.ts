@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { scriptFromTranscript } from './voiceoverScript';
+import { scriptFromKnownLine, scriptFromTranscript } from './voiceoverScript';
 import { isStockBrief } from './voiceoverSession';
 
 describe('scriptFromTranscript', () => {
@@ -21,6 +21,21 @@ describe('scriptFromTranscript', () => {
 
   it('returns nothing when the video has no speech', () => {
     expect(scriptFromTranscript({ language: 'ru', full_text: '  ', segments: [] }, 6)).toBeNull();
+  });
+});
+
+describe('scriptFromKnownLine', () => {
+  it('creates one timing-bounded segment for direct TTS', () => {
+    const script = scriptFromKnownLine('  Спокойная реплика   без спешки. ', 7.5);
+    expect(script.meta.provider).toBe('known_line');
+    expect(script.segments).toEqual([
+      expect.objectContaining({
+        start_sec: 0,
+        end_sec: 7.5,
+        text: 'Спокойная реплика без спешки.',
+        purpose: 'known_line',
+      }),
+    ]);
   });
 });
 

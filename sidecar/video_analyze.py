@@ -13,8 +13,12 @@ from media_probe import video_duration_sec
 from scene_detect import detect_scenes
 from transcribe import transcribe_video, whisper_available
 from scene_understand import analyze_visual_scenes
+from video_insight import synthesize_video_document
+from vision_backend import normalize_llm_provider
 
-CACHE_VERSION = 7
+CACHE_VERSION = 9
+
+AnalysisProfile = str  # "narration" | "deep"
 
 _analyze_lock = threading.Lock()
 _analyze_job: Dict[str, Any] = {
@@ -46,20 +50,32 @@ def get_analyze_progress() -> Dict[str, Any]:
     }
 
 
-def _cache_path(video_path: str) -> str:
+def _cache_path(
+    video_path: str,
+    analysis_profile: str = "narration",
+    llm_provider: str = "ollama",
+) -> str:
     folder = analysis_dir()
     stat = os.stat(video_path)
+    profile = (analysis_profile or "narration").strip().lower()
+    if profile not in ("narration", "deep"):
+        profile = "narration"
+    provider = normalize_llm_provider(llm_provider)
     digest = hashlib.sha1(
-        f"{video_path}:{stat.st_mtime_ns}:{stat.st_size}:v{CACHE_VERSION}".encode()
+        f"{video_path}:{stat.st_mtime_ns}:{stat.st_size}:v{CACHE_VERSION}:{profile}:{provider}".encode()
     ).hexdigest()[:16]
     base = os.path.splitext(os.path.basename(video_path))[0]
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in base)[:40] or "video"
     return os.path.join(folder, f"{safe}-{digest}.json")
 
 
-def load_cached_analysis(video_path: str) -> Optional[Dict[str, Any]]:
+def load_cached_analysis(
+    video_path: str,
+    analysis_profile: str = "narration",
+    llm_provider: str = "ollama",
+) -> Optional[Dict[str, Any]]:
     try:
-        path = _cache_path(video_path)
+        path = _cache_path(video_path, analysis_profile, llm_provider)
     except OSError:
         return None
     try:
@@ -78,7 +94,9 @@ def load_cached_analysis(video_path: str) -> Optional[Dict[str, Any]]:
 
 def save_cached_analysis(payload: Dict[str, Any]) -> str:
     try:
-        path = _cache_path(payload["source_path"])
+        profile = str(payload.get("analysis_profile") or "narration")
+        provider = str(payload.get("llm_provider") or "ollama")
+        path = _cache_path(payload["source_path"], profile, provider)
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
     except OSError as err:
@@ -100,13 +118,20 @@ def analyze_video(
     language: str = "auto",
     use_cache: bool = True,
     duration_sec: Optional[float] = None,
+    analysis_profile: AnalysisProfile = "narration",
+    llm_provider: str = "ollama",
 ) -> Dict[str, Any]:
     resolved = os.path.expanduser(video_path)
     if not os.path.isfile(resolved):
         raise FileNotFoundError(f"Video not found: {resolved}")
 
+    profile = (analysis_profile or "narration").strip().lower()
+    if profile not in ("narration", "deep"):
+        profile = "narration"
+    provider = normalize_llm_provider(llm_provider)
+
     if use_cache:
-        cached = load_cached_analysis(resolved)
+        cached = load_cached_analysis(resolved, profile, provider)
         if cached:
             return {**cached, "from_cache": True}
 
@@ -148,6 +173,8 @@ def analyze_video(
         if not duration_sec or duration_sec <= 0:
             duration_sec = 5.0
 
+        caption_lang = language if language not in ("", "auto") else "ru"
+
         scenes: List[Dict[str, Any]] = []
         if scene_detect:
             _progress_cb("scenes", 20, "Detecting scene boundaries")
@@ -162,11 +189,10 @@ def analyze_video(
         if visual_captions and scenes:
             try:
                 frames_dir = os.path.join(
-                    ANALYSIS_DIR,
+                    analysis_dir(),
                     "frames",
-                    os.path.splitext(os.path.basename(_cache_path(resolved)))[0],
+                    os.path.splitext(os.path.basename(_cache_path(resolved, profile, provider)))[0],
                 )
-                caption_lang = language if language not in ("", "auto") else "ru"
                 scene_analysis, visual_notes, visual_warnings = analyze_visual_scenes(
                     resolved,
                     scenes,
@@ -174,6 +200,8 @@ def analyze_video(
                     duration_sec=duration_sec,
                     language=caption_lang,
                     on_progress=_progress_cb,
+                    profile=profile,
+                    provider=provider,
                 )
                 warnings.extend(visual_warnings)
             except Exception as exc:  # noqa: BLE001
@@ -194,9 +222,26 @@ def analyze_video(
             )
             warnings.extend(transcript.get("warnings") or [])
 
+        document: Dict[str, Any] = {}
+        if profile == "deep":
+            try:
+                document = synthesize_video_document(
+                    duration_sec=float(duration_sec),
+                    scene_analysis=scene_analysis,
+                    transcript=transcript,
+                    language=caption_lang if visual_captions else (language if language != "auto" else "ru"),
+                    on_progress=_progress_cb,
+                    llm_provider=provider,
+                )
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"DOCUMENT_SYNTHESIS_FAILED: {exc}")
+
         payload: Dict[str, Any] = {
             "source_path": resolved,
+            "analysis_profile": profile,
+            "llm_provider": provider,
             "duration_sec": round(duration_sec, 3),
+            "document": document,
             "transcript": {
                 "segments": transcript.get("segments") or [],
                 "language": transcript.get("language") or "unknown",

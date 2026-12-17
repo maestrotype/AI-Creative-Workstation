@@ -178,6 +178,114 @@ def _stop_worker(proc: subprocess.Popen) -> None:
         proc.wait(timeout=4)
 
 
+def _margin_color(image) -> tuple[int, int, int]:
+    """Flat pad color from the photo's own edge. A blurred blow-up paints cyan blobs."""
+    w, h = image.size
+    strips = []
+    if h > 4:
+        strips.append(image.crop((0, 0, w, 2)))
+        strips.append(image.crop((0, h - 2, w, h)))
+    if w > 4:
+        strips.append(image.crop((0, 0, 2, h)))
+        strips.append(image.crop((w - 2, 0, w, h)))
+    acc = [0, 0, 0]
+    count = 0
+    for band in strips:
+        pixel = band.resize((1, 1)).getpixel((0, 0))
+        weight = band.size[0] * band.size[1]
+        for channel in range(3):
+            acc[channel] += int(pixel[channel]) * weight
+        count += weight
+    if count <= 0:
+        return (12, 13, 18)
+    return (acc[0] // count, acc[1] // count, acc[2] // count)
+
+
+def content_rect(src_w: int, src_h: int, width: int = WIDTH, height: int = HEIGHT) -> dict | None:
+    """Inner photo after letterboxing. None when the still already fills the frame.
+
+    Wan paints the pad, so the delivered file is cropped back to this rect.
+    A 4px inset drops the seam where the pad bleeds into the photo.
+    """
+    if src_w <= 0 or src_h <= 0:
+        return None
+    contain = min(width / src_w, height / src_h)
+    fw = max(2, int(round(src_w * contain)))
+    fh = max(2, int(round(src_h * contain)))
+    fw -= fw % 2
+    fh -= fh % 2
+    if fw >= width - 8 and fh >= height - 8:
+        return None
+    x = (width - fw) // 2
+    y = (height - fh) // 2
+    x -= x % 2
+    y -= y % 2
+    inset = 4
+    if fw > inset * 2 + 32 and fh > inset * 2 + 32:
+        x += inset
+        y += inset
+        fw -= inset * 2
+        fh -= inset * 2
+        fw -= fw % 2
+        fh -= fh % 2
+    if fw < 32 or fh < 32 or x + fw > width or y + fh > height:
+        return None
+    return {"x": x, "y": y, "w": fw, "h": fh}
+
+
+def crop_letterbox(image_path: str, video_path: str) -> dict | None:
+    """Remove the generated side bars. The photo column stays."""
+    from PIL import Image
+    from api.video import _ffmpeg_bin
+
+    with Image.open(image_path) as image:
+        rect = content_rect(*image.size)
+    if not rect:
+        return None
+    ffmpeg = _ffmpeg_bin()
+    tmp = f"{video_path}.content.mp4"
+    crop = f"crop={rect['w']}:{rect['h']}:{rect['x']}:{rect['y']}"
+    proc = subprocess.run(
+        [ffmpeg, "-y", "-i", video_path, "-vf", crop, "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) < 1000:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+        print("[mlx_ti2v] letterbox crop skipped", flush=True)
+        return None
+    os.replace(tmp, video_path)
+    return rect
+
+
+def fit_i2v_frame(src: str, width: int = WIDTH, height: int = HEIGHT) -> str:
+    """Fit the whole photo into the Wan frame.
+
+    mlx-video covers the target and center-crops. A tall reference then loses
+    the head and the hands. Letterboxing first makes that crop a no-op.
+    Side bars are a flat edge color, not a blurred enlargement of the photo.
+    """
+    from PIL import Image
+
+    image = Image.open(src).convert("RGB")
+    if image.size == (width, height):
+        return src
+    src_w, src_h = image.size
+    contain = min(width / max(1, src_w), height / max(1, src_h))
+    fg = image.resize(
+        (max(1, int(round(src_w * contain))), max(1, int(round(src_h * contain)))),
+        Image.Resampling.LANCZOS,
+    )
+    canvas = Image.new("RGB", (width, height), _margin_color(image))
+    canvas.paste(fg, ((width - fg.width) // 2, (height - fg.height) // 2))
+    handle, path = tempfile.mkstemp(suffix=".png", prefix="ti2v-frame-")
+    os.close(handle)
+    canvas.save(path, "PNG")
+    return path
+
+
 def run_ti2v(
     *,
     image_path: str,
@@ -198,12 +306,13 @@ def run_ti2v(
             "VIDEO_MODEL_MISSING: Download Wan 2.2 TI2V 5B (MLX q8) in Studio → Video."
         )
     frames_n = frames_for_duration(duration_sec, num_frames)
+    fitted = fit_i2v_frame(image_path, WIDTH, HEIGHT)
     py = mlx_python()
     worker = str(_here() / "mlx_ti2v_worker.py")
     cmd = [
         py, "-u", worker,
         "--model-dir", str(model_dir(model_id)),
-        "--image", image_path,
+        "--image", fitted,
         "--prompt", prompt,
         "--negative-prompt", negative_prompt or "",
         "--output", dest,
@@ -276,6 +385,12 @@ def run_ti2v(
             "returncode": proc.returncode,
         })
         raise
+    finally:
+        if fitted != image_path:
+            try:
+                os.remove(fitted)
+            except OSError:
+                pass
     LAST_RUN.update({
         "elapsed_sec": round(time.time() - t0, 1),
         "peak_worker_rss_mb": round(peak_rss, 1),
@@ -292,6 +407,7 @@ def run_ti2v(
     if not os.path.isfile(dest) or os.path.getsize(dest) < 1000:
         raise RuntimeError("TI2V_FAILED: Worker did not write a video file.")
     remux_for_browser(dest)
+    crop_letterbox(image_path, dest)
     return dest
 
 

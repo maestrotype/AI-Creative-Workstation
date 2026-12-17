@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { useDirector } from './DirectorBoard';
 import { VoiceoverSteps } from './VoiceoverSteps';
 import { VoiceoverScriptEditor } from './VoiceoverScriptEditor';
+import { AnalyzeOptionsPanel } from './AnalyzeOptionsPanel';
 import { formatTimecode } from '../model/videoAnalysis';
+import { stashTranscript, transcriptHref } from '../../transcript/model/transcriptDoc';
 import styles from './VideoPage.module.css';
 
 const SPEED_PRESETS = [1, 0.85, 0.75, 0.6] as const;
 
 export function VoiceoverSection(): ReactNode {
   const d = useDirector();
+  const [searchParams] = useSearchParams();
   const rootRef = useRef<HTMLElement>(null);
   const [targetSec, setTargetSec] = useState<number | null>(null);
 
@@ -36,6 +39,7 @@ export function VoiceoverSection(): ReactNode {
   if (!d.voiceover.expanded) return null;
 
   const ctx = d.voiceover.analysis;
+  const knownLine = d.voiceover.script?.meta.provider === 'known_line';
   const busy = d.voiceoverBusy || d.scriptBusy || d.voiceoverApplyBusy;
   const film = source?.from === 'assembled_timeline';
   const canAnalyze = Boolean(source && (source.path || film)) && !d.voiceoverBusy;
@@ -54,6 +58,7 @@ export function VoiceoverSection(): ReactNode {
         </button>
       </div>
       <p className={styles.hintTight}>{d.t('video.vo_lead_inline')}</p>
+      <p className={styles.hintTight}>{d.t('video.analyze_where_hint')}</p>
       <VoiceoverSteps />
 
       {source ? (
@@ -75,12 +80,14 @@ export function VoiceoverSection(): ReactNode {
           <button
             type="button"
             className={styles.toolPrimary}
-            onClick={d.replaceOwnNarration}
+            onClick={knownLine ? d.applyScriptVoiceover : d.replaceOwnNarration}
             disabled={!canAnalyze || d.scriptBusy || d.voiceoverApplyBusy}
           >
             {d.scriptBusy || d.voiceoverBusy || d.voiceoverApplyBusy
               ? d.t('video.vo_dub_busy')
-              : d.t('video.vo_dub_mine')}
+              : knownLine
+                ? 'Озвучить реплику моим голосом'
+                : d.t('video.vo_dub_mine')}
           </button>
         ) : (
           <button type="button" className={styles.toolPrimary} onClick={d.pickVideo} disabled={busy}>
@@ -161,9 +168,11 @@ export function VoiceoverSection(): ReactNode {
         </div>
       ) : null}
 
-      {source ? (
+      {source && !knownLine ? (
+      <>
+      <AnalyzeOptionsPanel disabled={busy} />
       <div className={styles.toolRow}>
-        {ctx && !d.voiceoverBusy && !ctx.warnings?.includes('VISION_MODEL_MISSING') && !ctx.warnings?.includes('VISION_CAPTION_FAILED') ? (
+        {ctx && !d.voiceoverBusy && !ctx.warnings?.includes('VISION_MODEL_MISSING') && !ctx.warnings?.includes('VISION_CAPTION_FAILED') && !ctx.warnings?.includes('LM_STUDIO_UNAVAILABLE') ? (
           <span className={styles.voAnalyzeReady}>{d.t('video.vo_analyze_ready')}</span>
         ) : (
           <button
@@ -189,7 +198,10 @@ export function VoiceoverSection(): ReactNode {
           {d.t('video.vo_pick_other')}
         </button>
       </div>
+      </>
       ) : null}
+
+      {knownLine ? <VoiceoverScriptEditor /> : null}
 
       {busy ? (
         <div className={styles.progressBox}>
@@ -215,6 +227,21 @@ export function VoiceoverSection(): ReactNode {
             })}
           </p>
 
+          {ctx.analysis_profile === 'deep' && ctx.document?.available && ctx.document.summary ? (
+            <details className={styles.voDetails} open>
+              <summary>{d.t('video.pipe_video_document')}</summary>
+              {ctx.document.one_liner ? <p className={styles.output}>{ctx.document.one_liner}</p> : null}
+              <p className={styles.hintTight}>{ctx.document.summary}</p>
+              {ctx.document.topics?.length ? (
+                <ul className={styles.transcriptList}>
+                  {ctx.document.topics.map((topic) => (
+                    <li key={topic}>{topic}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </details>
+          ) : null}
+
           {(ctx.transcript.full_text.trim() || ctx.transcript.segments.length > 0) ? (
             <div className={styles.voHeardBox}>
               <div className={styles.voHeardLabel}>{d.t('video.vo_heard_title')}</div>
@@ -222,6 +249,33 @@ export function VoiceoverSection(): ReactNode {
                 {ctx.transcript.full_text.trim()
                   || ctx.transcript.segments.map((seg) => seg.text).join(' ')}
               </p>
+              {source?.path ? (
+                <Link
+                  className={styles.toolBtn}
+                  to={transcriptHref({
+                    path: source.path,
+                    name: source.name,
+                    project: searchParams.get('project'),
+                  })}
+                  onClick={() => {
+                    const segments = ctx.transcript.segments
+                      .map((seg) => ({ start: seg.start, end: seg.end, text: seg.text.trim() }))
+                      .filter((seg) => seg.text);
+                    const fullText = ctx.transcript.full_text.trim()
+                      || segments.map((seg) => seg.text).join(' ');
+                    if (!fullText) return;
+                    stashTranscript({
+                      path: source.path,
+                      name: source.name,
+                      language: ctx.transcript.language || 'ru',
+                      fullText,
+                      segments: segments.length > 0 ? segments : [{ start: 0, end: 0, text: fullText }],
+                    });
+                  }}
+                >
+                  {d.t('transcript.open_from_edit')}
+                </Link>
+              ) : null}
               {ctx.transcript.segments.length > 1 ? (
                 <ul className={styles.transcriptList}>
                   {ctx.transcript.segments.map((seg, i) => (
@@ -273,6 +327,9 @@ export function VoiceoverSection(): ReactNode {
           </div>
           <p className={styles.hintTight}>{d.t('video.vo_split_hint')}</p>
           {d.templateNotice ? <p className={styles.nextHint}>{d.templateNotice}</p> : null}
+          {!d.voiceoverBusy && ctx.warnings?.includes('LM_STUDIO_UNAVAILABLE') ? (
+            <p className={styles.error}>{d.t('video.pipe_lm_studio_missing')}</p>
+          ) : null}
           {!d.voiceoverBusy && (ctx.warnings?.includes('VISION_MODEL_MISSING') || ctx.warnings?.includes('VISION_CAPTION_FAILED')) ? (
             <p className={styles.error}>{d.t('video.pipe_vision_missing')}</p>
           ) : null}
@@ -289,7 +346,7 @@ export function VoiceoverSection(): ReactNode {
               ))}
             </ul>
           </details>
-          <VoiceoverScriptEditor />
+          {!knownLine ? <VoiceoverScriptEditor /> : null}
         </div>
       ) : null}
     </section>

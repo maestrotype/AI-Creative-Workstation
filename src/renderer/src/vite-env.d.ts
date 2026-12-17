@@ -56,6 +56,8 @@ interface Window {
     unloadAllModels: () => Promise<{ ok: boolean; unloaded?: number; reason?: string }>;
     generateVideo: (payload: {
       prompt: string;
+      spoken_line?: string;
+      speaker_path?: string;
       format: string;
       duration_sec?: number;
       model_id?: string;
@@ -75,6 +77,10 @@ interface Window {
       capability?: string;
       provider_id?: string;
       prompt_consumed?: boolean;
+      spoken_line?: string | null;
+      voice_applied?: boolean;
+      lip_sync_mode?: 'neural_local' | 'mux_only' | null;
+      postgen_warnings?: string[];
       quality?: {
         duration_sec?: number;
         fps?: number;
@@ -307,11 +313,17 @@ interface Window {
       }>;
     } | null>;
     saveVideoHistory: (payload: unknown, projectId?: string) => Promise<boolean>;
+    loadKnowledge: () => Promise<unknown>;
+    saveKnowledge: (themes: unknown) => Promise<boolean>;
     listGeneratedStills: () => Promise<Array<{
       path: string;
       mtime: number;
       poster?: string | null;
       prompt?: string | null;
+      spoken_line?: string | null;
+      voice_applied?: boolean;
+      lip_sync_mode?: 'neural_local' | 'mux_only' | null;
+      postgen_warnings?: string[];
       capability?: string | null;
       prompt_consumed?: boolean | null;
       status?: string | null;
@@ -320,13 +332,39 @@ interface Window {
     }>>;
     deleteGeneratedStill: (sourcePath: string) => Promise<boolean>;
     pickVideo: () => Promise<string | null>;
+    importYoutube: (url: string) => Promise<{ path: string; title: string; poster: string | null }>;
+    youtubeDownloadDir: () => Promise<{ dir: string }>;
+    pickYoutubeDownloadDir: () => Promise<{ ok: boolean; dir: string }>;
+    downloadYoutube: (payload: { url: string; kind: 'audio' | 'video' }) => Promise<{
+      path: string;
+      title: string;
+      dir: string;
+      kind: 'audio' | 'video';
+    }>;
+    revealPath: (filePath: string) => Promise<boolean>;
     probeMediaDuration: (filePath: string) => Promise<number>;
+    mediaPoster: (filePath: string) => Promise<string | null>;
     matchProductFootage: (stillPath: string, videoPath: string) => Promise<{ match: boolean; reason?: string }>;
     rememberDroppedMedia: (filePath: string) => Promise<string | null>;
     getPathForFile: (file: File) => string;
     pickImage: () => Promise<string | null>;
     pickImages: () => Promise<string[] | null>;
     pickAudio: () => Promise<string | null>;
+    getIntelligence: () => Promise<{
+      ok: boolean;
+      error?: string;
+      hardware?: {
+        identity?: { cpu?: string | null; gpu?: string | null; os?: string; arch?: string };
+        memory?: { kind?: string; total_gb?: number; unified_bytes?: number | null; vram_bytes?: number | null };
+        backends?: Record<string, { available?: boolean }>;
+      };
+      runtime?: { pressure?: string; available_bytes?: number; mlx?: { kind?: string; reason?: string } };
+      selection?: {
+        image_to_video?: { model_id?: string | null; reason?: string; quality_basis?: string };
+        lip_sync?: { model_id?: string | null; reason?: string; quality_basis?: string };
+      };
+      compare?: { rows?: Array<Record<string, { kind?: string; value?: unknown } | string | string[] | null>> };
+    }>;
     listMediaLibrary: () => Promise<{
       audio: { path: string; name: string; mtime: number }[];
       voice_path: string | null;
@@ -349,6 +387,34 @@ interface Window {
     onVoiceEngineUpdated: (callback: (data: {
       packages_ready: boolean;
       weights_ready: boolean;
+      installing: boolean;
+      stage: string;
+      percent: number;
+      detail: string;
+      cache_path: string;
+    }) => void) => () => void;
+    installLipSyncEngine: () => Promise<{ ok: boolean }>;
+    deleteLipSyncEngine: () => Promise<{ deleted: boolean }>;
+    getLipSyncEngineStatus: () => Promise<{
+      supported: boolean;
+      engine: string;
+      backend: string;
+      packages_ready: boolean;
+      weights_ready: boolean;
+      neural_available: boolean;
+      installing: boolean;
+      stage: string;
+      percent: number;
+      detail: string;
+      cache_path: string;
+    }>;
+    onLipSyncEngineUpdated: (callback: (data: {
+      supported: boolean;
+      engine: string;
+      backend: string;
+      packages_ready: boolean;
+      weights_ready: boolean;
+      neural_available: boolean;
       installing: boolean;
       stage: string;
       percent: number;
@@ -409,6 +475,34 @@ interface Window {
       error: string | null;
     }>;
     saveVoiceSample: (inputPath: string) => Promise<{ file_path: string }>;
+    probeSpeech: (payload: {
+      text: string;
+      speaker_path?: string;
+      language?: string;
+    }) => Promise<{
+      status: string;
+      text: string;
+      spoken_text?: string;
+      language: string;
+      speaker_path: string;
+      folder: string;
+      note: string;
+      takes: Array<{
+        engine: string;
+        file_path?: string;
+        play_path?: string;
+        voice?: string;
+        available?: boolean;
+        error?: string;
+        split_sentences?: boolean;
+        sample_rate?: number;
+        channels?: number;
+        duration_sec?: number;
+        peak_db?: number | null;
+        rms_db?: number | null;
+        note?: string;
+      }>;
+    }>;
     synthesizeVoice: (payload: {
       text: string;
       language?: string;
@@ -442,6 +536,34 @@ interface Window {
       source_sec: number;
       factor: number;
       stretched: boolean;
+    }>;
+    getLipSyncStatus?: () => Promise<{
+      available: boolean;
+      neural_available: boolean;
+      modes: string[];
+      default_mode: 'neural' | 'mux_only';
+      local?: {
+        supported: boolean;
+        engine: string;
+        backend: string;
+        packages_ready: boolean;
+        weights_ready: boolean;
+        neural_available: boolean;
+      };
+    }>;
+    lipSyncVideo?: (payload: {
+      video_path: string;
+      audio_path: string;
+      mode?: 'auto' | 'neural' | 'mux_only';
+      output_name?: string;
+      emotion?: 'happy' | 'neutral' | 'angry' | 'sad' | 'surprise' | 'fear' | 'disgust' | 'contempt';
+    }) => Promise<{
+      status: 'completed' | 'degraded';
+      mode_used: 'neural_local' | 'mux_only';
+      engine?: string;
+      file_path: string;
+      warnings: string[];
+      quality?: { lip_sync_applied: boolean; elapsed_sec?: number };
     }>;
     fitSpeechDuration?: (payload: {
       file_path: string;
@@ -558,18 +680,77 @@ interface Window {
       start_sec?: number;
       end_sec?: number;
     }) => Promise<{ file_path: string }>;
-    transcribeAudio: (payload: { path: string; language?: string; model_size?: string }) => Promise<{
+    transcribeAudio: (payload: { path: string; language?: string; model_size?: string; thorough?: boolean }) => Promise<{
       segments: Array<{ start: number; end: number; text: string }>;
       language: string;
       full_text: string;
       warnings: string[];
     }>;
+    askTranscript: (payload: {
+      question?: string;
+      mode?: 'summary' | 'overview' | 'points' | 'prompt';
+      language?: string;
+      model?: string;
+      segments: Array<{ start: number; end: number; text: string }>;
+    }) => Promise<{
+      answer: string;
+      found: boolean;
+      ok: boolean;
+      hits: Array<{ index: number; start: number; end: number; text: string; note: string }>;
+    }>;
+    transcriptModels: () => Promise<{ models: Array<{ id: string; label: string; loaded: boolean }> }>;
+    compareTranscripts: (payload: {
+      question: string;
+      language?: string;
+      model?: string;
+      films: Array<{ path: string; name: string; segments: Array<{ start: number; end: number; text: string }> }>;
+    }) => Promise<{
+      answer: string;
+      ok: boolean;
+      model?: string;
+      groups: Array<{
+        kind: 'agree' | 'conflict' | 'only';
+        text: string;
+        points: Array<{ path: string; name: string; index: number; start: number; text: string; claim: string }>;
+      }>;
+    }>;
+    suggestTheme: (payload: {
+      language?: string;
+      model?: string;
+      themes: Array<{ id: string; name: string }>;
+      segments: Array<{ start: number; end: number; text: string }>;
+    }) => Promise<{
+      action: 'existing' | 'new';
+      themeId: string;
+      name: string;
+      reason: string;
+      ok: boolean;
+    }>;
+    fileTheme: (payload: {
+      language?: string;
+      model?: string;
+      name: string;
+      film_name?: string;
+      prior: Array<{ path: string; film: string; start: number; index: number; claim: string; text?: string }>;
+      segments: Array<{ start: number; end: number; text: string }>;
+    }) => Promise<{
+      ok: boolean;
+      claims: Array<{ index: number; start: number; end: number; text: string; claim: string }>;
+      groups: Array<{
+        kind: 'agree' | 'conflict' | 'only';
+        text: string;
+        points: Array<{ path: string; name: string; index: number; start: number; text: string; claim: string }>;
+      }>;
+    }>;
+    translateTranscript: (payload: { lines: string[]; target: 'ru' | 'en' | 'uk' }) => Promise<{ lines: string[] }>;
     analyzeVideo: (payload: {
       video_path: string;
       transcribe?: boolean;
       scene_detect?: boolean;
       language?: string;
       use_cache?: boolean;
+      analysis_profile?: 'narration' | 'deep';
+      llm_provider?: 'ollama' | 'lm_studio';
     }) => Promise<{ status: string; context: Record<string, unknown> }>;
     getVideoAnalyzeProgress: () => Promise<{
       active: boolean;
@@ -580,7 +761,11 @@ interface Window {
       error: string | null;
       whisper_available?: boolean;
     }>;
-    getVideoAnalyzeCache: (videoPath: string) => Promise<{
+    getVideoAnalyzeCache: (
+      videoPath: string,
+      analysisProfile?: 'narration' | 'deep',
+      llmProvider?: 'ollama' | 'lm_studio',
+    ) => Promise<{
       status: 'hit' | 'miss';
       context: Record<string, unknown> | null;
     }>;
@@ -721,6 +906,38 @@ interface Window {
     openPath: (filePath: string) => Promise<boolean>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<boolean>;
+
+    // ── Content Packer ────────────────────────────────────────────────
+    packerPickVideo: () => Promise<string | null>;
+    packerProbe: (videoPath: string) => Promise<{
+      duration_sec: number;
+      size_mb: number;
+      whisper_available: boolean;
+      llm_provider: string | null;
+      ffmpeg_available: boolean;
+    }>;
+    packerRun: (opts: {
+      video_path: string;
+      platforms: string[];
+      clip_count: number;
+      output_dir?: string;
+    }) => Promise<{ ok: boolean; msg: string }>;
+    packerStatus: () => Promise<{
+      active: boolean;
+      stage: string;
+      percent: number;
+      msg: string;
+      pack_dir: string | null;
+      clip_count: number;
+      llm_provider: string | null;
+      covers: string[];
+      captions_path: string | null;
+      error: string | null;
+      eta_sec: number;
+    }>;
+    packerCancel: () => Promise<{ ok: boolean }>;
+    packerOpenResult: (dir: string) => Promise<string>;
+    packerReadCaptions: (filePath: string) => Promise<string | null>;
     onModelsUpdated: (callback: () => void) => (() => void);
     onEngineStatus: (callback: (data: { status: string; detail: string }) => void) => (() => void);
     onDownloadProgress: (callback: (data: {

@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { formatClock, unstackAllTracks } from '../model/directorTimeline';
 import { toAssetUrl } from '../model/directorMedia';
 import { promptForPurpose, purposeWord } from '../model/autoAssemble';
 import { clipDisplayName, narrationClipTitle, narrationLineAt, shotProviderShort } from '../model/clipDisplayName';
 import type { ShotPurpose } from '../../projects/model/project';
+import { transcriptHref } from '../../transcript/model/transcriptDoc';
 import { useDirector } from './DirectorBoard';
 import { formatTimecode } from '../model/videoAnalysis';
 import { HintInspector } from './HintInspector';
@@ -20,6 +22,7 @@ export function ClipInspector({
   onOpenVoiceover?: () => void;
 } = {}): ReactNode {
   const d = useDirector();
+  const [searchParams] = useSearchParams();
   const [assembleTarget, setAssembleTarget] = useState(15);
   const clip = d.activeClip;
   const bin = clip?.binId ? d.bins.find((b) => b.id === clip.binId) ?? null : null;
@@ -96,12 +99,29 @@ export function ClipInspector({
     .map((seg) => (seg.text || seg.text_en || '').trim())
     .filter(Boolean)
     .join(' ');
+  const textPath = (bin && (bin.kind === 'video' || bin.kind === 'audio') ? bin.path : '')
+    || d.voiceoverSource?.path
+    || '';
+  const textName = (bin && textPath === bin.path ? bin.name : '') || d.voiceoverSource?.name || '';
   const filmActions = (
     <div className={s.block}>
       {onOpenVoiceover ? (
         <button type="button" className={s.btnPrimaryWide} onClick={onOpenVoiceover}>
           Заменить голос моим
         </button>
+      ) : null}
+      {textPath ? (
+        <Link
+          className={s.btnWide}
+          to={transcriptHref({
+            path: textPath,
+            name: textName,
+            project: searchParams.get('project'),
+            pull: true,
+          })}
+        >
+          Разбор ролика
+        </Link>
       ) : null}
       {heardLine ? (
         <div className={s.heardPreview}>

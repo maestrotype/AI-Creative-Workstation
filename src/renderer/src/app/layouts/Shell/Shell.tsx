@@ -5,6 +5,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { NavId } from '../../../core/types';
 import { NAVIGATION_ITEMS, isValidNavId } from '../../../features/home/model/navigation';
 import { SideNavigation } from '../../../features/home/ui/SideNavigation/SideNavigation';
+import { useCreateStore } from '../../../features/create/store/createStore';
 import { readLastProjectId } from '../../../features/projects/model/handoff';
 import { cx } from '../../../shared/lib/cx';
 import { EngineMonitor } from './EngineMonitor';
@@ -19,7 +20,9 @@ export function Shell(): ReactNode {
   const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
 
   const pathNavId = location.pathname.split('/')[1] || 'home';
-  const activeId: NavId = isValidNavId(pathNavId) ? pathNavId : 'home';
+  const activeId: NavId = pathNavId === 'speech'
+    ? 'create'
+    : isValidNavId(pathNavId) ? pathNavId : 'home';
   const workspaceLayout = activeId === 'video';
 
   // Resolve active project ID from current URL context
@@ -54,15 +57,18 @@ export function Shell(): ReactNode {
     /* When the user clicks "Video" (Director) in the sidebar, preserve
        the current film context so the Director opens the correct Film
        instead of falling back to a stale standalone localStorage session. */
-    if (id === 'video') {
+    if (id === 'video' || id === 'text') {
       const currentProjectId =
         new URLSearchParams(location.search).get('project')
         || (location.pathname.startsWith('/projects/') ? location.pathname.split('/')[2] : null)
         || readLastProjectId();
       if (currentProjectId) {
-        navigate(`/video?project=${encodeURIComponent(currentProjectId)}`);
+        navigate(`/${id}?project=${encodeURIComponent(currentProjectId)}`);
         return;
       }
+    }
+    if (id === 'create') {
+      useCreateStore.getState().beginNewSession();
     }
     navigate(`/${id}`);
   };

@@ -1,0 +1,296 @@
+/* ============================================================
+   Content Packer — ProgressScreen + ResultScreen
+   ============================================================ */
+
+/* ── Shared card wrapper ──────────────────────────────── */
+.card {
+  width: 100%;
+  max-width: 540px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+/* ── Progress screen ──────────────────────────────────── */
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  overflow: hidden;
+}
+
+.fileName {
+  flex: 1;
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileDur {
+  flex-shrink: 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+}
+
+/* ── Progress bar ─────────────────────────────────────── */
+.barWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.barTrack {
+  height: 6px;
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: var(--radius-full);
+  transition: width 600ms var(--ease-out);
+}
+
+.barMeta {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+}
+
+/* ── Stage list ───────────────────────────────────────── */
+.stages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-tertiary);
+  transition: color var(--duration-normal);
+}
+
+.stage.done  { color: var(--color-text-secondary); }
+.stage.active { color: var(--color-text-primary); }
+
+.stageIcon { font-size: 0.875rem; width: 16px; text-align: center; flex-shrink: 0; }
+.stageMsg  { flex: 1; }
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-accent-muted);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.cancelBtn {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-tertiary);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  align-self: center;
+  transition: color var(--duration-fast), border-color var(--duration-fast);
+}
+
+.cancelBtn:hover { color: var(--color-error); border-color: var(--color-error); }
+
+/* ── Result screen ────────────────────────────────────── */
+.successIcon {
+  font-size: 2.5rem;
+  text-align: center;
+  line-height: 1;
+}
+
+.resultHeading {
+  font-family: var(--font-heading);
+  font-size: var(--text-heading-md);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-align: center;
+}
+
+.resultSub {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+  margin-top: calc(-1 * var(--space-4));
+}
+
+/* ── LLM badge ────────────────────────────────────────── */
+.llmBadge {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+}
+
+.llmBadge.withLlm { border-color: var(--color-accent-border); color: var(--color-text-secondary); }
+.llmDot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-warning); flex-shrink: 0; }
+.llmDot.active { background: var(--color-success); }
+
+/* ── Action buttons ───────────────────────────────────── */
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.btnPrimary {
+  width: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  font-family: var(--font-heading);
+  letter-spacing: var(--tracking-tight);
+  transition: background var(--duration-fast), box-shadow var(--duration-normal);
+}
+
+.btnPrimary:hover {
+  background: var(--color-accent-hover);
+  box-shadow: var(--shadow-glow);
+}
+
+.btnSecondary {
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-default);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-body-sm);
+  transition: color var(--duration-fast), border-color var(--duration-fast),
+              background var(--duration-fast);
+}
+
+.btnSecondary:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-hover);
+}
+
+/* ── Error screen ─────────────────────────────────────── */
+.errorIcon { font-size: 2.5rem; text-align: center; }
+.errorMsg {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-mono);
+  word-break: break-word;
+}
+
+/* ── Cover preview strip ──────────────────────────────── */
+.previewStrip {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-bottom: var(--space-1);
+  scrollbar-width: none;
+}
+.previewStrip::-webkit-scrollbar { display: none; }
+
+.previewThumb {
+  width: 67px;
+  height: 120px;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-elevated);
+}
+
+/* ── Caption preview block ────────────────────────────── */
+.captionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.captionPreview {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  white-space: pre-wrap;
+  max-height: 110px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  line-height: 1.5;
+  margin: 0;
+  scrollbar-width: thin;
+}
+
+.copyBtn {
+  align-self: flex-start;
+  font-size: var(--text-caption);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-full);
+  padding: var(--space-1) var(--space-3);
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+.copyBtn:hover { background: var(--color-accent-muted); }
+.copyBtn.copyBtnDone {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+/* ── Toast ────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-primary);
+  pointer-events: none;
+  white-space: nowrap;
+  animation: toastFade 2.2s ease forwards;
+  z-index: 1000;
+}
+
+@keyframes toastFade {
+  0%   { opacity: 0; transform: translateX(-50%) translateY(8px); }
+  12%  { opacity: 1; transform: translateX(-50%) translateY(0); }
+  75%  { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-4px); }
+}

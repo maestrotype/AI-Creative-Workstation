@@ -32,7 +32,10 @@ VISION_MODEL_HINTS = (
     "bakllava",
 )
 MAX_WINDOWS = 36
+MAX_WINDOWS_DEEP = 52
 ProgressFn = Optional[Callable[[str, int, str], None]]
+
+AnalysisProfile = str  # "narration" | "deep"
 
 
 def is_vision_model(name: str) -> bool:
@@ -164,10 +167,14 @@ def extract_window_frames(
     video_path: str,
     windows: List[Dict[str, Any]],
     out_dir: str,
+    *,
+    profile: AnalysisProfile = "narration",
 ) -> List[Dict[str, Any]]:
     ffmpeg = _ffmpeg_bin()
     if not ffmpeg:
         return []
+    deep = (profile or "narration").strip().lower() == "deep"
+    max_frames = 6 if deep else 4
     os.makedirs(out_dir, exist_ok=True)
     packed: List[Dict[str, Any]] = []
     for window in windows:
@@ -182,12 +189,15 @@ def extract_window_frames(
         # Extra sample in long windows.
         if span >= 12:
             times.append(start + span * 0.75)
+        if deep and span >= 6:
+            times.append(start + span * 0.33)
+            times.append(start + span * 0.66)
         uniq: List[float] = []
         for ts in times:
             if not uniq or abs(ts - uniq[-1]) > 0.35:
                 uniq.append(ts)
         paths: List[str] = []
-        for k, ts in enumerate(uniq[:4]):
+        for k, ts in enumerate(uniq[:max_frames]):
             dest = os.path.join(out_dir, f"win-{index:03d}-{k}.jpg")
             if _grab_frame(ffmpeg, video_path, ts, dest):
                 paths.append(dest)
@@ -209,6 +219,9 @@ def _ask_vlm(
     image_paths: List[str],
     language: str,
     previous_summary: str,
+    *,
+    profile: AnalysisProfile = "narration",
+    provider: str = "ollama",
 ) -> Optional[dict[str, Any]]:
     images: List[str] = []
     for path in image_paths:
@@ -220,10 +233,41 @@ def _ask_vlm(
     if not images:
         return None
     ru = language.startswith("ru")
-    prev = re.sub(r"\s+", " ", (previous_summary or "").strip())[:160]
+    deep = (profile or "narration").strip().lower() == "deep"
+    prev_limit = 280 if deep else 160
+    prev = re.sub(r"\s+", " ", (previous_summary or "").strip())[:prev_limit]
     prev = prev or ("(none)" if not ru else "(нет)")
+    num_predict = 1400 if deep else 800
     if ru:
-        ask = f"""Кадры ПО ПОРЯДКУ из одного куска скринкаста (начало / середина / конец). Это запись экрана, не статичный постер.
+        if deep:
+            ask = f"""Кадры ПО ПОРЯДКУ из одного фрагмента видео (начало / середина / конец). Это может быть скринкаст, демо, интервью или съёмка экрана.
+Контекст предыдущего фрагмента (не копируй дословно): {prev}
+
+Внимательно сравни кадры между собой: действия, смена экрана, люди, текст на экране, важные объекты.
+Опиши всё устойчиво видимое. Не выдумывай то, чего нет на кадрах.
+
+Верни ТОЛЬКО JSON:
+{{
+  "visual_summary": "4-6 предложений: суть фрагмента",
+  "detailed_description": "абзац: подробно что видно и что меняется от кадра к кадру",
+  "on_screen_text": ["читаемый текст на экране/табличках"],
+  "screen_type": "home|catalog|product|cart|checkout|admin|talking_head|broll|other",
+  "objects": ["видимые объекты, люди, продукты"],
+  "visible_product": "главный объект внимания или пусто",
+  "actions": ["действия пользователя или в кадре"],
+  "ui_elements": ["кнопки, панели, подписи"],
+  "product_features": ["показанные функции или возможности"],
+  "user_doing": "что происходит в этом отрезке",
+  "changes_from_previous": "отличие от предыдущего фрагмента",
+  "demonstrated_feature": "главная мысль фрагмента или пусто",
+  "importance": "high" | "medium" | "low" | "skip",
+  "narration_recommended": true,
+  "narration_goal": "зачем озвучивать, или пусто",
+  "pause_ok": false,
+  "confidence": 0.0
+}}"""
+        else:
+            ask = f"""Кадры ПО ПОРЯДКУ из одного куска скринкаста (начало / середина / конец). Это запись экрана, не статичный постер.
 Коротко о предыдущем куске (не копируй этот текст): {prev}
 
 Сравни ТОЛЬКО эти кадры между собой: что открылось, куда кликнули, что прокрутили, крутится ли 3D, сменился ли экран.
@@ -251,6 +295,32 @@ pause_ok=true только когда это тот же экран и ново�
   "confidence": 0.0
 }}
 Не выдумывай экраны и функции. pause_ok=true и narration_recommended=false, если кусок — повтор, логотип или пустой переход."""
+    elif deep:
+        ask = f"""Frames IN TIME ORDER from one video slice (start / middle / end). Screencast, demo, interview, or b-roll.
+Previous slice context (do not copy verbatim): {prev}
+
+Compare frames: actions, scene changes, people, on-screen text, notable objects. Describe only what is visible.
+
+Return ONLY JSON:
+{{
+  "visual_summary": "4-6 sentences: what this slice is about",
+  "detailed_description": "one paragraph: detailed visible content and changes across frames",
+  "on_screen_text": ["readable text in frame"],
+  "screen_type": "home|catalog|product|cart|checkout|admin|talking_head|broll|other",
+  "objects": ["visible objects, people, products"],
+  "visible_product": "main focus or empty",
+  "actions": ["user or on-screen actions"],
+  "ui_elements": ["buttons, panels, labels"],
+  "product_features": ["demonstrated capabilities"],
+  "user_doing": "what happens in this slice",
+  "changes_from_previous": "delta vs previous slice",
+  "demonstrated_feature": "main takeaway or empty",
+  "importance": "high" | "medium" | "low" | "skip",
+  "narration_recommended": true,
+  "narration_goal": "why narrate, or empty",
+  "pause_ok": false,
+  "confidence": 0.0
+}}"""
     else:
         ask = f"""Frames IN TIME ORDER from one screencast slice (start / middle / end). This is a screen recording, not a poster.
 Previous slice (do not copy this text): {prev}
@@ -280,6 +350,19 @@ Return ONLY JSON:
 }}
 Do not invent screens. pause_ok=true and narration_recommended=false for repeats, logos, or empty transitions."""
 
+    if provider == "lm_studio":
+        from vision_backend import lm_studio_complete
+
+        content = lm_studio_complete(
+            ask,
+            images,
+            model=model,
+            max_tokens=num_predict,
+            temperature=0.12 if deep else 0.1,
+            timeout=300 if deep else 220,
+        )
+        return _extract_json(content or "")
+
     payload = json.dumps(
         {
             "model": model,
@@ -287,7 +370,7 @@ Do not invent screens. pause_ok=true and narration_recommended=false for repeats
             "stream": False,
             "format": "json",
             "keep_alive": KEEP_ALIVE_WARM,
-            "options": {"temperature": 0.1, "num_predict": 800},
+            "options": {"temperature": 0.12 if deep else 0.1, "num_predict": num_predict},
         }
     ).encode("utf-8")
     req = urllib.request.Request(
@@ -296,8 +379,9 @@ Do not invent screens. pause_ok=true and narration_recommended=false for repeats
         headers={"Content-Type": "application/json"},
         method="POST",
     )
+    timeout = 240 if deep else 180
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
         return None
@@ -305,7 +389,13 @@ Do not invent screens. pause_ok=true and narration_recommended=false for repeats
     return _extract_json(content)
 
 
-def _ask_frame_state(model: str, image_path: str, language: str) -> Optional[dict[str, Any]]:
+def _ask_frame_state(
+    model: str,
+    image_path: str,
+    language: str,
+    *,
+    provider: str = "ollama",
+) -> Optional[dict[str, Any]]:
     """One frame is a screen state even when nothing in it moves."""
     ru = language.startswith("ru")
     ask = (
@@ -339,10 +429,16 @@ def _ask_frame_state(model: str, image_path: str, language: str) -> Optional[dic
         '"pause_ok":false,'
         '"confidence":0.0}'
     )
-    return _ask_vlm_prompt(model, [image_path], ask)
+    return _ask_vlm_prompt(model, [image_path], ask, provider=provider)
 
 
-def _ask_vlm_prompt(model: str, image_paths: List[str], ask: str) -> Optional[dict[str, Any]]:
+def _ask_vlm_prompt(
+    model: str,
+    image_paths: List[str],
+    ask: str,
+    *,
+    provider: str = "ollama",
+) -> Optional[dict[str, Any]]:
     images: List[str] = []
     for path in image_paths:
         try:
@@ -352,6 +448,11 @@ def _ask_vlm_prompt(model: str, image_paths: List[str], ask: str) -> Optional[di
             continue
     if not images:
         return None
+    if provider == "lm_studio":
+        from vision_backend import lm_studio_complete
+
+        content = lm_studio_complete(ask, images, model=model, max_tokens=500, temperature=0.1, timeout=180)
+        return _extract_json(content or "")
     payload = json.dumps(
         {
             "model": model,
@@ -377,10 +478,16 @@ def _ask_vlm_prompt(model: str, image_paths: List[str], ask: str) -> Optional[di
     return _extract_json(content)
 
 
-def _states_for_frames(model: str, frame_paths: List[str], language: str) -> List[dict[str, Any]]:
+def _states_for_frames(
+    model: str,
+    frame_paths: List[str],
+    language: str,
+    *,
+    provider: str = "ollama",
+) -> List[dict[str, Any]]:
     states: List[dict[str, Any]] = []
     for path in list(frame_paths or [])[:3]:
-        parsed = _ask_frame_state(model, path, language) or {}
+        parsed = _ask_frame_state(model, path, language, provider=provider) or {}
         summary = str(parsed.get("visual_summary") or "").strip()
         if not summary:
             continue
@@ -480,6 +587,8 @@ def _normalize_analysis(raw: dict[str, Any] | None, window: Dict[str, Any]) -> D
         "end": round(end, 3),
         "duration": round(max(0.0, end - start), 3),
         "visual_summary": summary,
+        "detailed_description": str(data.get("detailed_description") or "").strip(),
+        "on_screen_text": _as_list(data.get("on_screen_text")),
         "screen_type": str(data.get("screen_type") or "").strip(),
         "objects": objects,
         "visible_product": product,
@@ -509,19 +618,29 @@ def analyze_visual_scenes(
     duration_sec: float,
     language: str = "ru",
     on_progress: ProgressFn = None,
+    profile: AnalysisProfile = "narration",
+    provider: str = "ollama",
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
     """Return (scene_analysis, visual_notes, warnings)."""
-    windows = analysis_windows(scenes, duration_sec)
+    deep = (profile or "narration").strip().lower() == "deep"
+    max_win = MAX_WINDOWS_DEEP if deep else MAX_WINDOWS
+    windows = analysis_windows(scenes, duration_sec, max_windows=max_win)
     if on_progress:
         on_progress("visual", 25, "Extracting keyframes")
-    packed = extract_window_frames(video_path, windows, out_dir)
+    packed = extract_window_frames(video_path, windows, out_dir, profile=profile)
     if not packed:
         return [], [], ["KEYFRAME_EXTRACT_FAILED"]
 
-    model = detect_vision_model()
+    use_lm = provider == "lm_studio"
+    if use_lm:
+        from vision_backend import lm_studio_model_id
+
+        model = lm_studio_model_id()
+    else:
+        model = detect_vision_model()
     warnings: List[str] = []
     if not model:
-        warnings.append("VISION_MODEL_MISSING")
+        warnings.append("LM_STUDIO_UNAVAILABLE" if use_lm else "VISION_MODEL_MISSING")
 
     analyses: List[Dict[str, Any]] = []
     prev_summary = ""
@@ -532,13 +651,20 @@ def analyze_visual_scenes(
             if on_progress:
                 percent = 28 + int((n / max(total, 1)) * 22)
                 on_progress("visual", percent, f"Reading frames {n + 1}/{total} ({model})")
-            parsed = _ask_vlm(model, window["frame_paths"], language, prev_summary)
+            parsed = _ask_vlm(
+                model,
+                window["frame_paths"],
+                language,
+                prev_summary,
+                profile=profile,
+                provider=provider,
+            )
         elif on_progress:
             percent = 28 + int((n / max(total, 1)) * 22)
             on_progress("visual", percent, f"Keyframe {n + 1}/{total}")
         item = _normalize_analysis(parsed, window)
         if model and not item.get("visual_summary") and window.get("frame_paths"):
-            states = _states_for_frames(model, window["frame_paths"], language)
+            states = _states_for_frames(model, window["frame_paths"], language, provider=provider)
             if states:
                 item["frame_states"] = states
                 item["visual_summary"] = " ".join(state["visual_summary"] for state in states)
@@ -562,15 +688,15 @@ def analyze_visual_scenes(
 
     # Resource lifecycle: the VLM is done the instant this batch finishes. Evict
     # it now so it does not sit resident (~5 min default) alongside the LLM/TTS
-    # that run next in the narration flow.
-    if model:
+    # that run next in the narration flow. LM Studio keeps its loaded model.
+    if model and not use_lm:
         _unload_ollama_model(model)
 
     notes = [
         {
             "time": round((item["start"] + item["end"]) / 2, 3),
             "scene_index": item["index"],
-            "caption": item.get("visual_summary") or "",
+            "caption": item.get("detailed_description") or item.get("visual_summary") or "",
             "source": item.get("source") or "keyframe",
             "frame_path": item.get("frame_path"),
         }

@@ -478,6 +478,8 @@
 
 .toolBtn,
 .toolPrimary {
+  display: inline-flex;
+  align-items: center;
   padding: 0.2rem 0.7rem;
   border-radius: var(--radius-full);
   cursor: pointer;
@@ -486,6 +488,7 @@
   font-weight: var(--weight-medium);
   white-space: nowrap;
   line-height: 1.35;
+  text-decoration: none;
 }
 
 .toolBtn {

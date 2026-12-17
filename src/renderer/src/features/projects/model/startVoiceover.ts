@@ -1,4 +1,6 @@
 import { fileName } from '../../video/model/directorTimeline';
+import { emptyVoiceoverSession } from '../../video/model/voiceoverSession';
+import { scriptFromKnownLine } from '../../video/model/voiceoverScript';
 import { editorHref, writeLastProjectId } from './handoff';
 import { newScene, timelineFromScenes, type ProjectDoc, type ProjectExportSettings } from './project';
 
@@ -20,7 +22,14 @@ function cleanIpc(err: unknown): Error {
  */
 export async function startProjectFromVideo(
   filePath: string,
-  options: { untitled: string; chapterTitle: string; voice: boolean; brief?: string },
+  options: {
+    untitled: string;
+    chapterTitle: string;
+    voice: boolean;
+    brief?: string;
+    spokenLine?: string;
+    narrationLang?: 'ru' | 'en';
+  },
 ): Promise<string> {
   if (!window.api?.createProject || !window.api.importIntoProject || !window.api.saveProject) {
     throw new Error('Import is unavailable');
@@ -42,6 +51,7 @@ export async function startProjectFromVideo(
       stillPath: copied.poster_path ?? null,
       durationSec: Math.max(0.5, Math.round(duration * 10) / 10),
       motion: 'import' as const,
+      prompt: options.spokenLine?.trim() || '',
     };
     const fallbackExport: ProjectExportSettings = {
       preset: 'youtube-1080p',
@@ -55,7 +65,7 @@ export async function startProjectFromVideo(
     const previousExport = doc.exportSettings && typeof doc.exportSettings === 'object'
       ? doc.exportSettings as ProjectExportSettings
       : fallbackExport;
-    const next = {
+    const base = {
       ...doc,
       templateId: null,
       brief: options.brief?.trim() || '',
@@ -65,9 +75,25 @@ export async function startProjectFromVideo(
         audioPolicy: options.voice ? 'replace' as const : previousExport.audioPolicy,
       },
     } as ProjectDoc;
+    const timeline = timelineFromScenes(base);
+    const spokenLine = options.spokenLine?.trim() || '';
+    const next: ProjectDoc = spokenLine
+      ? {
+          ...base,
+          timeline,
+          voiceover: {
+            ...emptyVoiceoverSession(),
+            sourcePath: copied.file_path,
+            sourceBinId: timeline.bins.find((bin) => bin.path === copied.file_path)?.id ?? null,
+            script: scriptFromKnownLine(spokenLine, scene.durationSec, options.narrationLang ?? 'ru'),
+            status: 'scripted',
+            expanded: true,
+            narrationLang: options.narrationLang ?? 'ru',
+          },
+        }
+      : { ...base, timeline };
     await window.api.saveProject({
       ...next,
-      timeline: timelineFromScenes(next),
     });
     writeLastProjectId(doc.id);
     return editorHref(doc.id, options.voice);

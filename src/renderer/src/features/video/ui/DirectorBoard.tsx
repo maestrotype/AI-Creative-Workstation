@@ -256,6 +256,10 @@ type DirectorSnap = {
   voiceoverProgress: { stage: string; percent: number; detail: string };
   setVoiceoverExpanded: (expanded: boolean) => void;
   openVoiceover: () => void;
+  videoAnalysisProfile: 'narration' | 'deep';
+  setVideoAnalysisProfile: (profile: 'narration' | 'deep') => void;
+  videoLlmProvider: 'ollama' | 'lm_studio';
+  setVideoLlmProvider: (provider: 'ollama' | 'lm_studio') => void;
   analyzeVoiceover: () => void;
   reanalyzeVoiceover: () => void;
   splitByAnalysis: () => void;
@@ -590,6 +594,8 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
   const assembledPreviewRef = useRef(assembledPreview);
   assembledPreviewRef.current = assembledPreview;
   const [voiceoverBusy, setVoiceoverBusy] = useState(false);
+  const [videoAnalysisProfile, setVideoAnalysisProfile] = useState<'narration' | 'deep'>('narration');
+  const [videoLlmProvider, setVideoLlmProvider] = useState<'ollama' | 'lm_studio'>('lm_studio');
   const [voiceoverError, setVoiceoverError] = useState<string | null>(null);
   const [voiceoverProgress, setVoiceoverProgress] = useState({ stage: 'idle', percent: 0, detail: '' });
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
@@ -806,22 +812,29 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
   useEffect(() => {
     const path = voiceoverSource?.path ?? voiceover.sourcePath;
     if (!path || voiceover.analysis || productStillPath || !window.api?.getVideoAnalyzeCache) return;
-    void window.api.getVideoAnalyzeCache(path).then((cached) => {
+    void window.api.getVideoAnalyzeCache(path, videoAnalysisProfile, videoLlmProvider).then((cached) => {
       if (cached.status !== 'hit' || !cached.context) return;
       const cachedDur = Number(cached.context.duration_sec) || 0;
       const fileDur = voiceoverSource?.durationSec ?? 0;
       if (fileDur >= 20 && cachedDur > 0 && cachedDur < fileDur * 0.4) return;
+      const ctx = cached.context as unknown as VideoAnalysisContext;
+      if (ctx.analysis_profile) {
+        setVideoAnalysisProfile(ctx.analysis_profile);
+      }
+      if (ctx.llm_provider) {
+        setVideoLlmProvider(ctx.llm_provider);
+      }
       setVoiceover((prev) => ({
         ...prev,
         sourcePath: path,
         sourceBinId: voiceoverSource?.binId ?? prev.sourceBinId,
-        analysis: cached.context as unknown as VideoAnalysisContext,
+        analysis: ctx,
         status: prev.script ? prev.status : 'analyzed',
       }));
     }).catch(() => {
       /* ignore */
     });
-  }, [voiceoverSource?.path, voiceoverSource?.binId, voiceover.sourcePath, voiceover.analysis, voiceover.script, voiceover.status]);
+  }, [voiceoverSource?.path, voiceoverSource?.binId, voiceover.sourcePath, voiceover.analysis, voiceover.script, voiceover.status, videoAnalysisProfile, videoLlmProvider]);
 
   useEffect(() => () => {
     if (voiceoverPollRef.current) clearInterval(voiceoverPollRef.current);
@@ -2119,6 +2132,13 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
 
   const openVoiceover = async () => {
     setVoiceover((prev) => ({ ...prev, expanded: true }));
+    if (
+      voiceoverRef.current.script?.meta.provider === 'known_line'
+      && voiceoverRef.current.sourcePath
+    ) {
+      setVoiceoverError(null);
+      return;
+    }
     if (v1ChapterSpans(clipsRef.current, binsRef.current).length > 1) {
       setVoiceoverError(null);
       return;
@@ -2239,6 +2259,8 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         scene_detect: true,
         language: 'auto',
         use_cache: !force,
+        analysis_profile: videoAnalysisProfile,
+        llm_provider: videoLlmProvider,
       });
       const ctx = result.context as unknown as VideoAnalysisContext & { from_cache?: boolean };
       setVoiceover((prev) => ({
@@ -2897,9 +2919,10 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         pictureStart,
       );
       let workingScript = script;
-      const repeatHeard = script.meta.provider === 'transcript';
+      const directKnownScript = script.meta.provider === 'transcript'
+        || script.meta.provider === 'known_line';
       if (
-        !repeatHeard
+        !directKnownScript
         && (
           gapProbe.length !== script.segments.length
           || gapProbe.some((row) => !row.text.trim())
@@ -2920,7 +2943,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         setVoiceoverApplyError(t('video.vo_voice_need_text'));
         return;
       }
-      if (repeatHeard && window.api.synthesizeVoiceBatch) {
+      if (directKnownScript && window.api.synthesizeVoiceBatch) {
         const ttsLanguage = narrationLang === 'en' ? 'en' : 'ru';
         const heardLang = (script.meta.language || '').toLowerCase();
         const heardText = voicedSegments.map(({ seg }) => segmentSpoken(seg, narrationLang)).join(' ');
@@ -2955,6 +2978,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         }> = [];
         const timingNotes: string[] = [];
         let placed = 0;
+        let lipSyncAudioPath: string | null = null;
         for (const row of batch.results) {
           if (row.skipped || !row.file_path) continue;
           const entry = voicedSegments[row.index];
@@ -2992,6 +3016,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           const plan = speechLockPlan(speechSec, windowSec);
           const spoken = segmentSpoken(entry.seg, narrationLang);
           await ingestAudioPathAt(playPath, startAt, spoken, speechSec);
+          if (singleTake) lipSyncAudioPath = playPath;
           speechUpdates.push({
             scriptIndex: entry.scriptIndex,
             speech_sec: speechSec,
@@ -3019,6 +3044,44 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           placed += 1;
         }
         if (!placed) throw new Error(t('video.vo_voice_apply_fail'));
+        let lipsSynchronized = false;
+        if (
+          script.meta.provider === 'known_line'
+          && lipSyncAudioPath
+          && window.api.lipSyncVideo
+        ) {
+          const sourceBinId = voiceoverRef.current.sourceBinId || hostClip?.binId || null;
+          const sourceBin = sourceBinId
+            ? binsRef.current.find((bin) => bin.id === sourceBinId)
+            : null;
+          const sourcePath = sourceBin?.path || voiceoverRef.current.sourcePath;
+          if (sourcePath) {
+            setVoiceoverApplyProgress({
+              current: placed,
+              total: placed + 1,
+              detail: t('video.vo_step_lips'),
+            });
+            const synced = await window.api.lipSyncVideo({
+              video_path: sourcePath,
+              audio_path: lipSyncAudioPath,
+              mode: 'auto',
+              output_name: `voice-${Date.now()}`,
+            });
+            if (synced.mode_used === 'neural_local' && synced.file_path) {
+              const nextPath = (await window.api.rememberDroppedMedia?.(synced.file_path)) || synced.file_path;
+              if (sourceBinId) {
+                setBins((prev) => prev.map((bin) => (
+                  bin.id === sourceBinId ? { ...bin, path: nextPath } : bin
+                )));
+              }
+              setVoiceover((prev) => ({ ...prev, sourcePath: nextPath }));
+              lipsSynchronized = true;
+            }
+          }
+        }
+        if (script.meta.provider === 'known_line') {
+          timingNotes.push(t(lipsSynchronized ? 'video.vo_lips_synced' : 'video.vo_lips_not_synced'));
+        }
         setNarrationAlignNote(timingNotes.join(' '));
         setVoiceover((prev) => {
           if (!prev.script) return { ...prev, status: 'voiced' };
@@ -4562,6 +4625,10 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     voiceoverProgress,
     setVoiceoverExpanded,
     openVoiceover,
+    videoAnalysisProfile,
+    setVideoAnalysisProfile,
+    videoLlmProvider,
+    setVideoLlmProvider,
     analyzeVoiceover: () => { void analyzeVoiceover(false); },
     reanalyzeVoiceover,
     splitByAnalysis,

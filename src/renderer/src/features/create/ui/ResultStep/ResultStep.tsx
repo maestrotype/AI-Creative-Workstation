@@ -6,6 +6,7 @@ import { useCreateStore } from '../../store/createStore';
 import { useHomeStore } from '../../../home/store/homeStore';
 import { filePathFromAssetUrl, useWorkspaceBridgeStore } from '../../../studio/store/workspaceBridgeStore';
 import { attachGeneratedToFilm } from '../../../projects/model/attachToFilm';
+import { startProjectFromVideo } from '../../../projects/model/startVoiceover';
 import { isJobLikeId } from '../../model/resultStill';
 import { mediaMime, toAssetUrl } from '../../../video/model/directorMedia';
 import { DownloadIcon, ImageIcon, RefreshIcon, TrashIcon } from '../../../../shared/ui/icons';
@@ -60,13 +61,18 @@ function ResultVideo({ src, label }: { src: string; label: string }): ReactNode 
         className={styles.generatedImage}
         preload="auto"
         playsInline
-        autoPlay
-        loop
-        muted
         controls
         aria-label={label}
         onLoadedMetadata={(event) => {
-          if (event.currentTarget.duration > 0) setLoadError(null);
+          const video = event.currentTarget;
+          video.muted = false;
+          video.volume = 1;
+          if (video.duration > 0) setLoadError(null);
+        }}
+        onPlay={(event) => {
+          const video = event.currentTarget;
+          video.muted = false;
+          video.volume = 1;
         }}
         onError={() => {
           if (playUrl.startsWith('blob:')) {
@@ -86,6 +92,7 @@ export function ResultStep(): ReactNode {
   const result = useCreateStore((s) => s.result);
   const job = useCreateStore((s) => s.job);
   const prompt = useCreateStore((s) => s.prompt);
+  const spokenLine = useCreateStore((s) => s.spokenLine);
   const referenceImages = useCreateStore((s) => s.referenceImages);
   const tryVariation = useCreateStore((s) => s.tryVariation);
   const startOver = useCreateStore((s) => s.startOver);
@@ -268,6 +275,9 @@ export function ResultStep(): ReactNode {
           ? t(isVideoResult ? 'create.clip_unnamed' : 'create.still_unnamed')
           : `"${displayPrompt}"`}
       </p>
+      {result.spokenLine ? (
+        <p className={styles.prompt}>{`«${result.spokenLine}»`}</p>
+      ) : null}
       {isVideoResult ? (
         <>
           <p className={styles.hint}>
@@ -296,6 +306,18 @@ export function ResultStep(): ReactNode {
           ) : null}
           {result.quality?.prompt_intent ? (
             <p className={styles.hint}>{t(`create.intent_${result.quality.prompt_intent}`)}</p>
+          ) : null}
+          {result.voiceApplied ? (
+            <p className={result.lipSyncMode === 'neural_local' ? styles.quality : styles.warn}>
+              {result.lipSyncMode === 'neural_local'
+                ? t('create.voice_synced_local')
+                : t('create.voice_added_without_lips')}
+            </p>
+          ) : result.spokenLine ? (
+            <p className={styles.warn}>{t('create.voice_not_added')}</p>
+          ) : null}
+          {result.postWarnings?.length ? (
+            <p className={styles.hint}>{result.postWarnings.join(' · ')}</p>
           ) : null}
           <p className={styles.hint}>{t('create.preview_click')}</p>
           {(result.quality?.duration_sec ?? 0) > 0 && (result.quality?.duration_sec ?? 0) < 4 ? (
@@ -355,14 +377,39 @@ export function ResultStep(): ReactNode {
         ) : null}
 
         {isVideoResult ? (
-          <button
-            type="button"
-            className={styles.actionButton}
-            disabled={filmBusy}
-            onClick={() => { void addToFilm(); }}
-          >
-            {t('create.btn_add_to_film')}
-          </button>
+          <>
+            <button
+              type="button"
+              className={cx(styles.actionButton, styles.primaryAction)}
+              disabled={filmBusy || !resultPath}
+              onClick={() => {
+                if (!resultPath) return;
+                setFilmBusy(true);
+                setFilmStatus(null);
+                void startProjectFromVideo(resultPath, {
+                  untitled: t('projects.untitled'),
+                  chapterTitle: t('projects.imported_video_chapter'),
+                  voice: !result.voiceApplied,
+                  brief: displayPrompt,
+                  spokenLine: result.voiceApplied ? undefined : (spokenLine.trim() || result.spokenLine),
+                }).then((href) => {
+                  navigate(href);
+                }).catch((err: unknown) => {
+                  setFilmStatus(err instanceof Error ? err.message : String(err));
+                }).finally(() => setFilmBusy(false));
+              }}
+            >
+              {t(result.voiceApplied ? 'create.btn_open_film' : 'create.btn_open_voice')}
+            </button>
+            <button
+              type="button"
+              className={styles.actionButton}
+              disabled={filmBusy}
+              onClick={() => { void addToFilm(); }}
+            >
+              {t('create.btn_add_to_film')}
+            </button>
+          </>
         ) : (
           <button
             type="button"

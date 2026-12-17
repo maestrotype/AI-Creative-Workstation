@@ -57,6 +57,19 @@ class AssembleRequest(BaseModel):
     output_name: str = "youtube-video"
 
 
+class MatchSpeechRequest(BaseModel):
+    video_path: str
+    speech_sec: float
+
+
+class LipSyncRequest(BaseModel):
+    video_path: str
+    audio_path: str
+    mode: str = "auto"
+    output_name: Optional[str] = None
+    emotion: Optional[str] = None
+
+
 def _ffmpeg_bin() -> str:
     path = shutil.which("ffmpeg")
     if not path:
@@ -65,6 +78,157 @@ def _ffmpeg_bin() -> str:
             detail="ffmpeg is not installed. Install it (e.g. brew install ffmpeg) to assemble videos.",
         )
     return path
+
+
+@router.post("/video/match-speech-length")
+def match_speech_length(request: MatchSpeechRequest):
+    """Trim or hold the picture so it lasts as long as the spoken line. Tempo stays 1."""
+    from intelligence.pipeline import speech_fit_plan
+
+    video_path = _disk_image_path(request.video_path)
+    if not os.path.isfile(video_path):
+        raise HTTPException(status_code=400, detail=f"Missing video: {video_path}")
+    video_sec = _video_duration_sec(video_path)
+    plan = speech_fit_plan(video_sec, request.speech_sec)
+    if plan["action"] == "keep":
+        return {**plan, "file_path": video_path}
+    tmp = f"{video_path}.speechlen.mp4"
+    duration = float(plan["duration_sec"])
+    if plan["action"] == "trim":
+        _run_ffmpeg([
+            _ffmpeg_bin(), "-y", "-i", video_path,
+            "-t", f"{duration:.3f}",
+            "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            tmp,
+        ], "ffmpeg speech trim failed")
+    else:
+        extra = max(0.0, duration - video_sec)
+        _run_ffmpeg([
+            _ffmpeg_bin(), "-y", "-i", video_path,
+            "-vf", f"tpad=stop_mode=clone:stop_duration={extra:.3f}",
+            "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            tmp,
+        ], "ffmpeg speech hold failed")
+    os.replace(tmp, video_path)
+    return {**plan, "file_path": video_path}
+
+
+@router.get("/video/lip-sync/status")
+def lip_sync_status():
+    from api.talking_head_local import status as local_lip_sync_status
+
+    local = local_lip_sync_status()
+    return {
+        "available": True,
+        "neural_available": bool(local["neural_available"]),
+        "modes": ["neural", "mux_only"] if local["neural_available"] else ["mux_only"],
+        "default_mode": "neural" if local["neural_available"] else "mux_only",
+        "local": local,
+    }
+
+
+@router.post("/video/lip-sync")
+def lip_sync(request: LipSyncRequest):
+    if request.mode not in {"auto", "neural", "mux_only"}:
+        raise HTTPException(status_code=400, detail="mode must be auto, neural, or mux_only")
+    video_path = _disk_image_path(request.video_path)
+    audio_path = _disk_image_path(request.audio_path)
+    if not os.path.isfile(video_path):
+        raise HTTPException(status_code=400, detail=f"Missing video: {video_path}")
+    if not os.path.isfile(audio_path):
+        raise HTTPException(status_code=400, detail=f"Missing audio: {audio_path}")
+
+    stem = re.sub(r"[^a-zA-Z0-9._-]+", "-", request.output_name or "speech-mux").strip(".-")
+    output_path = os.path.join(
+        _video_draft_dir(),
+        f"{stem or 'speech-mux'}-{uuid.uuid4().hex[:12]}.mp4",
+    )
+    if request.mode in {"auto", "neural"}:
+        from api.talking_head_local import run as run_local_lip_sync
+        from api.talking_head_local import status as local_lip_sync_status
+
+        if local_lip_sync_status()["neural_available"]:
+            video_duration = max(0.4, _video_duration_sec(video_path))
+            neural_audio_path = f"{output_path}.voice.wav"
+            face = None
+            cropped = ""
+            try:
+                _run_ffmpeg([
+                    _ffmpeg_bin(), "-y",
+                    "-i", audio_path,
+                    "-af", "apad",
+                    "-t", f"{video_duration:.3f}",
+                    "-c:a", "pcm_s16le",
+                    neural_audio_path,
+                ], "ffmpeg speech padding failed")
+                work_video = video_path
+                face = _face_box_for_video(video_path)
+                cropped = f"{output_path}.face.mp4"
+                if face:
+                    try:
+                        _crop_video(video_path, cropped, face)
+                        work_video = cropped
+                    except Exception:
+                        face = None
+                details = run_local_lip_sync(
+                    work_video,
+                    neural_audio_path,
+                    output_path,
+                    emotion=request.emotion,
+                )
+                if face:
+                    placed = f"{output_path}.placed.mp4"
+                    _overlay_crop(video_path, output_path, placed, face)
+                    os.replace(placed, output_path)
+                # Ampixa sometimes writes a silent or empty audio stream. Always
+                # replace it with the speech wav so the player has the spoken line.
+                voiced = f"{output_path}.voiced.mp4"
+                _mux_audio(output_path, audio_path, voiced, video_duration)
+                os.replace(voiced, output_path)
+                report = _mouth_report(video_path, output_path, face)
+                warnings = [report["warning"]] if report.get("warning") else []
+                return {
+                    "status": "completed" if report["lip_sync_applied"] else "degraded",
+                    "mode_used": report["mode_used"],
+                    "engine": "ampixa-talkinghead",
+                    "file_path": output_path,
+                    "warnings": warnings,
+                    "quality": {
+                        "lip_sync_applied": report["lip_sync_applied"],
+                        "mouth_mae": report.get("mae"),
+                        "face_crop": bool(face),
+                        "elapsed_sec": details.get("elapsed_sec"),
+                    },
+                }
+            except HTTPException as exc:
+                if request.mode == "neural":
+                    raise
+                neural_warning = f"LOCAL_LIP_SYNC_FAILED:{exc.detail}"
+            finally:
+                for temp in (neural_audio_path, cropped):
+                    if not temp:
+                        continue
+                    try:
+                        os.remove(temp)
+                    except OSError:
+                        pass
+        elif request.mode == "neural":
+            raise HTTPException(status_code=503, detail="LOCAL_LIP_SYNC_NOT_INSTALLED")
+        else:
+            neural_warning = "LIP_SYNC_ENGINE_MISSING"
+    else:
+        neural_warning = ""
+
+    video_duration = max(0.4, _video_duration_sec(video_path))
+    _mux_audio(video_path, audio_path, output_path, video_duration)
+    neural_requested = request.mode in {"auto", "neural"}
+    return {
+        "status": "degraded" if neural_requested else "completed",
+        "mode_used": "mux_only",
+        "file_path": output_path,
+        "warnings": [neural_warning] if neural_warning else [],
+        "quality": {"lip_sync_applied": False},
+    }
 
 
 @router.post("/video/assemble")
@@ -245,6 +409,131 @@ def _video_duration_sec(path: str) -> float:
         return video_duration_sec(path)
     except Exception:
         return 5.0
+
+
+def _face_box_for_video(video_path: str) -> dict | None:
+    """Largest frontal face, expanded to an even square. None when detection fails."""
+    import tempfile
+
+    from intelligence.face_box import even_box
+
+    handle, png = tempfile.mkstemp(suffix=".png", prefix="face-")
+    os.close(handle)
+    try:
+        _run_ffmpeg(
+            [_ffmpeg_bin(), "-y", "-i", video_path, "-frames:v", "1", png],
+            "ffmpeg face frame failed",
+        )
+        import cv2
+
+        image = cv2.imread(png)
+        if image is None:
+            return None
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        found = cascade.detectMultiScale(gray, 1.15, 5)
+        # One face only. Two people would get a hard patch on whoever is larger.
+        if len(found) != 1:
+            return None
+        x, y, w, h = max(found, key=lambda item: int(item[2]) * int(item[3]))
+        frame_h, frame_w = image.shape[:2]
+        return even_box(int(x), int(y), int(w), int(h), frame_w, frame_h)
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(png)
+        except OSError:
+            pass
+
+
+def _crop_video(video_path: str, dest: str, box: dict) -> None:
+    _run_ffmpeg([
+        _ffmpeg_bin(), "-y", "-i", video_path,
+        "-vf", f"crop={box['w']}:{box['h']}:{box['x']}:{box['y']}",
+        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        dest,
+    ], "ffmpeg face crop failed")
+
+
+def _overlay_crop(base_path: str, crop_path: str, dest: str, box: dict) -> None:
+    w, h, x, y = box["w"], box["h"], box["x"], box["y"]
+    fade = 16
+    feather = (
+        f"[1:v]scale={w}:{h},format=rgba,"
+        f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
+        f"a='clip(255*min(min(X\\,{w}-X)/{fade}\\,min(Y\\,{h}-Y)/{fade})\\,0\\,255)'[fg];"
+        f"[0:v][fg]overlay={x}:{y}:format=auto"
+    )
+    try:
+        _run_ffmpeg([
+            _ffmpeg_bin(), "-y", "-i", base_path, "-i", crop_path,
+            "-filter_complex", feather,
+            "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            dest,
+        ], "ffmpeg feathered face overlay failed")
+    except HTTPException:
+        _run_ffmpeg([
+            _ffmpeg_bin(), "-y", "-i", base_path, "-i", crop_path,
+            "-filter_complex",
+            f"[1:v]scale={w}:{h}[fg];[0:v][fg]overlay={x}:{y}",
+            "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            dest,
+        ], "ffmpeg face overlay failed")
+
+
+def _mouth_report(before_path: str, after_path: str, face: dict | None) -> dict:
+    import tempfile
+
+    from PIL import Image
+
+    from intelligence.face_box import mean_abs_diff, motion_report, mouth_band
+
+    if not face:
+        return motion_report(None, verified=False)
+    band = mouth_band(face)
+
+    def sample(path: str) -> list[int] | None:
+        handle, png = tempfile.mkstemp(suffix=".png", prefix="mouth-")
+        os.close(handle)
+        try:
+            _run_ffmpeg(
+                [_ffmpeg_bin(), "-y", "-ss", "0.4", "-i", path, "-frames:v", "1", png],
+                "ffmpeg mouth frame failed",
+            )
+            image = Image.open(png).convert("L")
+            crop = image.crop((band["x"], band["y"], band["x"] + band["w"], band["y"] + max(1, band["h"])))
+            return list(crop.resize((24, 12)).getdata())
+        except Exception:
+            return None
+        finally:
+            try:
+                os.remove(png)
+            except OSError:
+                pass
+
+    before = sample(before_path)
+    after = sample(after_path)
+    if not before or not after:
+        return motion_report(None, verified=False)
+    return motion_report(mean_abs_diff(before, after), verified=True)
+
+
+def _mux_audio(video_path: str, audio_path: str, output_path: str, duration_sec: float) -> None:
+    _run_ffmpeg([
+        _ffmpeg_bin(), "-y",
+        "-i", video_path,
+        "-i", audio_path,
+        "-filter_complex", "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,apad[a]",
+        "-map", "0:v:0",
+        "-map", "[a]",
+        "-c:v", "copy",
+        "-c:a", "aac",
+        "-b:a", "160k",
+        "-t", f"{duration_sec:.3f}",
+        "-movflags", "+faststart",
+        output_path,
+    ], "ffmpeg audio mux failed")
 
 
 def _has_audio(path: str) -> bool:
@@ -1054,6 +1343,8 @@ class AnalyzeVideoRequest(BaseModel):
     scene_detect: bool = True
     language: str = "auto"
     use_cache: bool = True
+    analysis_profile: str = "narration"  # narration | deep
+    llm_provider: str = "ollama"  # ollama | lm_studio
 
 
 @router.post("/video/analyze")
@@ -1068,6 +1359,8 @@ def analyze_video_route(request: AnalyzeVideoRequest):
             scene_detect=request.scene_detect,
             language=request.language,
             use_cache=request.use_cache,
+            analysis_profile=request.analysis_profile,
+            llm_provider=request.llm_provider,
         )
     except RuntimeError as exc:
         if "already running" in str(exc):
@@ -1094,11 +1387,15 @@ def analyze_video_progress():
 
 
 @router.get("/video/analyze/cache")
-def analyze_video_cache(video_path: str):
+def analyze_video_cache(
+    video_path: str,
+    analysis_profile: str = "narration",
+    llm_provider: str = "ollama",
+):
     path = os.path.expanduser(_disk_image_path(video_path))
     if not os.path.isfile(path):
         raise HTTPException(status_code=400, detail=f"Video not found: {path}")
-    cached = load_cached_analysis(path)
+    cached = load_cached_analysis(path, analysis_profile, llm_provider)
     if not cached:
         return {"status": "miss", "context": None}
     return {"status": "hit", "context": cached}

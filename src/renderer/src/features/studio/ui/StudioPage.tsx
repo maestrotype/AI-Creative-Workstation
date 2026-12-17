@@ -8,6 +8,7 @@ import { CATALOG_ENGINES, ENGINE_FAMILIES, type EngineFamily } from '../model/en
 import { safeStudioFrom, studioReturnLabelKey } from '../model/studioReturn';
 import { DownloadProgress, type DownloadProgressState } from './DownloadProgress';
 import { StudioResources, type LoadedResident } from './StudioResources';
+import { IntelligencePanel } from './IntelligencePanel';
 
 interface Model {
   id: string;
@@ -80,6 +81,20 @@ export function StudioPage(): ReactNode {
     cache_path: '',
   });
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [lipSyncEngine, setLipSyncEngine] = useState({
+    supported: true,
+    engine: 'ampixa-talkinghead',
+    backend: 'coreml',
+    packages_ready: false,
+    weights_ready: false,
+    neural_available: false,
+    installing: false,
+    stage: 'idle',
+    percent: 0,
+    detail: '',
+    cache_path: '',
+  });
+  const [lipSyncBusy, setLipSyncBusy] = useState(false);
   const [ollamaEngine, setOllamaEngine] = useState<NonNullable<Awaited<ReturnType<NonNullable<Window['api']>['getOllamaEngineStatus']>>>>({
     binary_found: false,
     server_running: false,
@@ -174,6 +189,15 @@ export function StudioPage(): ReactNode {
     }
   }, []);
 
+  const refreshLipSync = useCallback(async () => {
+    try {
+      const status = await window.api?.getLipSyncEngineStatus?.();
+      if (status) setLipSyncEngine(status);
+    } catch {
+      /* optional */
+    }
+  }, []);
+
   const refreshOllama = useCallback(async () => {
     try {
       const status = await window.api?.getOllamaEngineStatus?.();
@@ -187,6 +211,7 @@ export function StudioPage(): ReactNode {
     void loadModels();
     void refreshResources();
     void refreshVoice();
+    void refreshLipSync();
     void refreshOllama();
 
     const cleanupModels = window.api?.onModelsUpdated(() => { void loadModels(); }) ?? (() => {});
@@ -200,6 +225,9 @@ export function StudioPage(): ReactNode {
     const cleanupVoice = window.api?.onVoiceEngineUpdated?.((status) => {
       setVoiceEngine(status);
       setTtsReady(status.packages_ready && status.weights_ready);
+    }) ?? (() => {});
+    const cleanupLipSync = window.api?.onLipSyncEngineUpdated?.((status) => {
+      setLipSyncEngine(status);
     }) ?? (() => {});
     const cleanupOllama = window.api?.onOllamaEngineUpdated?.((status) => {
       setOllamaEngine(status);
@@ -229,12 +257,13 @@ export function StudioPage(): ReactNode {
       cleanupModels();
       cleanupProgress();
       cleanupVoice();
+      cleanupLipSync();
       cleanupOllama();
       window.clearInterval(timer);
       window.clearInterval(loadedTimer);
       window.clearInterval(ollamaTimer);
     };
-  }, [refreshResources, refreshVoice, refreshOllama]);
+  }, [refreshResources, refreshVoice, refreshLipSync, refreshOllama]);
 
   const handleDownload = async (model: (typeof CATALOG_ENGINES)[number]) => {
     if (!model.downloadable || !window.api) return;
@@ -275,6 +304,35 @@ export function StudioPage(): ReactNode {
       setUnloadError(err instanceof Error ? err.message : String(err));
     } finally {
       setVoiceBusy(false);
+    }
+  };
+
+  const handleLipSyncDownload = async () => {
+    if (!window.api?.installLipSyncEngine) return;
+    setLipSyncBusy(true);
+    setUnloadError(null);
+    try {
+      await window.api.installLipSyncEngine();
+      await refreshLipSync();
+    } catch (err: unknown) {
+      setUnloadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLipSyncBusy(false);
+    }
+  };
+
+  const handleLipSyncDelete = async () => {
+    if (!window.api?.deleteLipSyncEngine) return;
+    if (!window.confirm(t('studio.lipsync_delete_confirm'))) return;
+    setLipSyncBusy(true);
+    setUnloadError(null);
+    try {
+      await window.api.deleteLipSyncEngine();
+      await refreshLipSync();
+    } catch (err: unknown) {
+      setUnloadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLipSyncBusy(false);
     }
   };
 
@@ -566,6 +624,7 @@ export function StudioPage(): ReactNode {
       ) : null}
 
       <p className={styles.lead}>{t('studio.lead')}</p>
+      <IntelligencePanel />
 
       {resources ? (
         <StudioResources
@@ -654,6 +713,54 @@ export function StudioPage(): ReactNode {
               ) : null}
             </div>
           </div>
+          <div className={styles.modelCard}>
+            <div className={styles.modelInfo}>
+              <span className={styles.modelName}>{t('studio.lipsync_name')}</span>
+              <span className={styles.modelType}>
+                {t('studio.lipsync_size')}
+                {' · '}
+                {lipSyncEngine.backend === 'coreml' ? 'Core ML' : t('studio.lipsync_unsupported')}
+                {' · '}
+                {lipSyncEngine.neural_available ? t('studio.lipsync_ready') : t('studio.lipsync_not_ready')}
+              </span>
+            </div>
+            <div className={styles.voiceActions}>
+              {!lipSyncEngine.neural_available ? (
+                <button
+                  type="button"
+                  className={styles.downloadButton}
+                  disabled={lipSyncBusy || lipSyncEngine.installing || !lipSyncEngine.supported}
+                  onClick={() => { void handleLipSyncDownload(); }}
+                >
+                  {lipSyncEngine.installing ? t('studio.voice_downloading') : t('studio.download')}
+                </button>
+              ) : (
+                <span className={styles.status}>✓ {t('studio.installed')}</span>
+              )}
+              {(lipSyncEngine.packages_ready || lipSyncEngine.weights_ready) && !lipSyncEngine.installing ? (
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  disabled={lipSyncBusy}
+                  onClick={() => { void handleLipSyncDelete(); }}
+                >
+                  {t('studio.voice_delete')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {lipSyncEngine.installing || lipSyncBusy ? (
+            <DownloadProgress progress={{
+              percent: lipSyncEngine.percent,
+              downloadedBytes: 0,
+              totalBytes: 0,
+            }} />
+          ) : null}
+          {lipSyncEngine.detail && (lipSyncEngine.installing || lipSyncBusy) ? (
+            <p className={styles.hint}>{lipSyncEngine.detail}</p>
+          ) : null}
+          <p className={styles.hint}>{t('studio.lipsync_hint')}</p>
+          <p className={styles.hint}>{t('studio.lipsync_license')}</p>
           {voiceEngine.installing || voiceBusy ? (
             <DownloadProgress progress={{
               percent: voiceEngine.percent,

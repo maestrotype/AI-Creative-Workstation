@@ -715,9 +715,6 @@ export function DirectorSourcesPane({
         <button type="button" className={styles.toolPrimary} onClick={d.pickVideo} title={d.t('video.dir_add_video')}>Видео</button>
         <button type="button" className={styles.toolBtn} onClick={d.pickImage} title={d.t('video.dir_add_image')}>Фото</button>
         <button type="button" className={styles.toolBtn} onClick={d.pickAudio} title={d.t('video.dir_add_audio')}>Звук</button>
-        {compact && d.voiceoverSource ? (
-          <button type="button" className={styles.toolBtn} onClick={openVoiceover} title={d.t('video.vo_open')}>Озвучка</button>
-        ) : null}
       </div>
 
       {compact ? null : (

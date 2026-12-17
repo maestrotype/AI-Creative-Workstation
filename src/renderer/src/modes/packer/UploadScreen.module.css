@@ -1,0 +1,297 @@
+/* ============================================================
+   Content Packer — UploadScreen
+   ============================================================ */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: 540px;
+}
+
+.heading {
+  font-family: var(--font-heading);
+  font-size: var(--text-heading-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+  letter-spacing: var(--tracking-tight);
+  text-align: center;
+}
+
+.sub {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+  margin-top: calc(-1 * var(--space-4));
+}
+
+/* ── Drop zone ────────────────────────────────────────── */
+.dropZone {
+  border: 1.5px dashed var(--color-border-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-card);
+  padding: var(--space-10) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+  transition: border-color var(--duration-normal), background var(--duration-normal);
+  position: relative;
+}
+
+.dropZone:hover,
+.dropZone.over {
+  border-color: var(--color-accent);
+  background: var(--color-accent-glow);
+}
+
+.dropIcon {
+  font-size: 2rem;
+  line-height: 1;
+  opacity: 0.7;
+}
+
+.dropLabel {
+  font-size: var(--text-body);
+  color: var(--color-text-secondary);
+}
+
+.dropLabel strong {
+  color: var(--color-text-primary);
+}
+
+.dropSub {
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+}
+
+.dropInput {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ── Divider ──────────────────────────────────────────── */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-caption);
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border-subtle);
+}
+
+/* ── URL input ────────────────────────────────────────── */
+.urlRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.urlInput {
+  flex: 1;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-body);
+  color: var(--color-text-primary);
+  outline: none;
+  transition: border-color var(--duration-fast);
+}
+
+.urlInput::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.urlInput:focus {
+  border-color: var(--color-accent);
+}
+
+.urlBtn {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-body);
+  color: var(--color-text-secondary);
+  transition: color var(--duration-fast), border-color var(--duration-fast);
+}
+
+.urlBtn:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.urlBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ── File info pill ───────────────────────────────────── */
+.filePill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
+}
+
+.filePillIcon { font-size: 1.25rem; }
+
+.filePillInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.filePillName {
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filePillMeta {
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.filePillClear {
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  transition: color var(--duration-fast);
+}
+
+.filePillClear:hover { color: var(--color-error); }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-micro);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+}
+
+.badgeOk  { background: rgba(61,184,122,0.12); color: var(--color-success); }
+.badgeWarn{ background: rgba(224,160,48,0.12);  color: var(--color-warning); }
+
+/* ── Platforms ────────────────────────────────────────── */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sectionLabel {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wide);
+}
+
+.platforms {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-2);
+}
+
+.platformChip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-card);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: border-color var(--duration-fast), background var(--duration-fast),
+              color var(--duration-fast);
+  user-select: none;
+}
+
+.platformChip:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+
+.platformChip.selected {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
+.platformEmoji { font-size: 1rem; }
+
+/* ── Clip count ───────────────────────────────────────── */
+.clipCount {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.clipChip {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-card);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: border-color var(--duration-fast), background var(--duration-fast),
+              color var(--duration-fast);
+}
+
+.clipChip:hover { color: var(--color-text-primary); border-color: var(--color-border-strong); }
+
+.clipChip.selected {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
+/* ── CTA ──────────────────────────────────────────────── */
+.cta {
+  width: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  font-family: var(--font-heading);
+  letter-spacing: var(--tracking-tight);
+  transition: background var(--duration-fast), opacity var(--duration-fast),
+              box-shadow var(--duration-normal);
+}
+
+.cta:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  box-shadow: var(--shadow-glow);
+}
+
+.cta:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
