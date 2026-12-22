@@ -164,10 +164,13 @@ def runtime_snapshot(*, reader: Callable[[], dict[str, Any]] | None = None) -> d
         import psutil
 
         vm = psutil.virtual_memory()
+        swap = psutil.swap_memory()
         raw = {
             "available_bytes": int(vm.available),
             "total_bytes": int(vm.total),
             "cpu_percent": psutil.cpu_percent(interval=None),
+            "swap_used_bytes": int(swap.used),
+            "swap_total_bytes": int(swap.total),
         }
     total = int(raw.get("total_bytes") or 0)
     available = int(raw.get("available_bytes") or 0)
@@ -178,12 +181,23 @@ def runtime_snapshot(*, reader: Callable[[], dict[str, Any]] | None = None) -> d
         pressure = "warn"
     else:
         pressure = "normal"
+    swap_used = raw.get("swap_used_bytes")
+    swap_total = raw.get("swap_total_bytes")
+    vram_free = raw.get("vram_free_bytes")
+    if vram_free is None:
+        vram_free = _vram_free_bytes()
     return {
         "read_at": time.time(),
         "available_bytes": available,
         "total_bytes": total,
         "pressure": pressure,
         "cpu_percent": raw.get("cpu_percent"),
+        "swap": {
+            "used_bytes": int(swap_used) if isinstance(swap_used, int) else None,
+            "total_bytes": int(swap_total) if isinstance(swap_total, int) else None,
+            "kind": "measured" if isinstance(swap_used, int) else "unavailable",
+        },
+        "vram_free_bytes": vram_free,
         "mlx": {
             "current_bytes": None,
             "peak_bytes": None,
@@ -193,6 +207,21 @@ def runtime_snapshot(*, reader: Callable[[], dict[str, Any]] | None = None) -> d
         "gpu_memory": {"kind": "unavailable", "reason": "no sampler in this process"},
         "thermal": {"kind": "unavailable", "reason": "no thermal sampler"},
     }
+
+
+def _vram_free_bytes() -> int | None:
+    """Cheap nvidia-smi read. Missing on Apple Silicon."""
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return None
+    text = _run([smi, "--query-gpu=memory.free", "--format=csv,noheader,nounits"], timeout=3)
+    if not text:
+        return None
+    token = text.splitlines()[0].strip().split()[0]
+    try:
+        return int(float(token) * 1024 * 1024)
+    except ValueError:
+        return None
 
 
 def memory_fits(required_bytes: int, available_bytes: int, *, margin: float = _SAFETY_RATIO) -> bool:

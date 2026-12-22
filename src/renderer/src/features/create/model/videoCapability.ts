@@ -1,8 +1,8 @@
 /**
  * Keep in sync with sidecar/video_capability.py
  */
-export type VideoCapability = 'IMAGE_ANIMATION' | 'IMAGE_TO_VIDEO' | 'TEXT_TO_VIDEO';
-export type VideoGenMode = 'ai_video' | 'image_animation' | 't2v';
+export type VideoCapability = 'IMAGE_ANIMATION' | 'IMAGE_TO_VIDEO' | 'TEXT_TO_VIDEO' | 'CHARACTER_REPLACEMENT';
+export type VideoGenMode = 'ai_video' | 'image_animation' | 't2v' | 'character_replacement';
 export type VideoRuntime = 'local' | 'cloud';
 export type VideoProviderBadge = 'popular' | 'new' | 'free' | 'fast';
 
@@ -294,6 +294,9 @@ export function normalizeVideoModelId(modelId: string): string {
   if (lower.includes('ti2v') || lower.includes('anes1032')) {
     return 'Anes1032/Wan2.2-TI2V-5B-mlx-q8';
   }
+  if (lower.includes('animate') && lower.includes('wan')) {
+    return 'Wan-AI/Wan2.2-Animate-14B';
+  }
   if (lower.includes('ltx')) return 'Lightricks/LTX-Video';
   if (lower.includes('cogvideo')) return 'THUDM/CogVideoX-5B';
   if (lower.includes('hunyuan')) return 'tencent/HunyuanVideo';
@@ -313,6 +316,7 @@ export function specForVideoModel(modelId: string): VideoProviderSpec | undefine
 }
 
 export function isAiVideoProvider(modelId: string): boolean {
+  if (modelId === 'auto') return true;
   return specForVideoModel(modelId)?.capability === 'IMAGE_TO_VIDEO';
 }
 
@@ -320,9 +324,15 @@ export function isAnimationProvider(modelId: string): boolean {
   return specForVideoModel(modelId)?.capability === 'IMAGE_ANIMATION';
 }
 
-export function modeForMedium(medium: 'image' | 'video' | 'animate'): VideoGenMode | null {
+export function isCharacterReplaceProvider(modelId: string): boolean {
+  const lower = (modelId || '').toLowerCase();
+  return lower.includes('animate') && lower.includes('wan') && !lower.includes('ti2v');
+}
+
+export function modeForMedium(medium: 'image' | 'video' | 'animate' | 'replace'): VideoGenMode | null {
   if (medium === 'video') return 'ai_video';
   if (medium === 'animate') return 'image_animation';
+  if (medium === 'replace') return 'character_replacement';
   return null;
 }
 

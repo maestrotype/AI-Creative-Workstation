@@ -28,6 +28,8 @@ from api import motion as motion_api
 from api import face_swap as face_swap_api
 from api import packer as packer_api
 from api import intelligence as intelligence_api
+from api import wan_animate as wan_animate_api
+from api import compute as compute_api
 
 app = FastAPI(title="AI Creative Workstation Inference Sidecar")
 
@@ -49,6 +51,8 @@ app.include_router(script_api.router, prefix="/api")
 app.include_router(face_swap_api.router, prefix="/api")
 app.include_router(packer_api.router, prefix="/api")
 app.include_router(intelligence_api.router, prefix="/api")
+app.include_router(wan_animate_api.router, prefix="/api")
+app.include_router(compute_api.router, prefix="/api")
 
 @app.get("/health")
 def health_check():

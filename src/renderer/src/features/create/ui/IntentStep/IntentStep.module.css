@@ -15,6 +15,10 @@
   max-width: 1240px;
 }
 
+.container[data-medium='replace'] {
+  max-width: 960px;
+}
+
 .title {
   margin: 0;
   color: var(--color-text-primary);

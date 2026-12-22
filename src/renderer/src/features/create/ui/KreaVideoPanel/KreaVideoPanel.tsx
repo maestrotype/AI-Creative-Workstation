@@ -15,6 +15,8 @@ import type { VideoShotMode } from '../../store/createStore';
 import { toAssetUrl } from '../../../video/model/directorMedia';
 import { isVoiceSampleClip } from '../../../assets/model/audioClipKind';
 import { useMediaLibraryStore } from '../../../assets/store/mediaLibraryStore';
+import { AUTO_MODEL_ID } from '@shared/model-auto-select';
+import { useHardwareAdvice } from '../../../studio/model/useHardwareAdvice';
 import styles from './KreaVideoPanel.module.css';
 
 interface KreaVideoPanelProps {
@@ -76,14 +78,6 @@ const API_KEY_NAMES: Record<string, { key: string; label: string }> = {
   'runwayml/gen4.5': { key: 'RUNWAY_API_SECRET', label: 'Runway API Secret' },
   'luma/dream-machine-1.6': { key: 'LUMA_API_KEY', label: 'Luma API Key' },
 };
-
-/**
- * Local models that freeze Apple Silicon during weight load.
- * Hunyuan 13B was briefly unlocked with “compact” settings — load still hangs the Mac.
- */
-function isCudaOnlyLocal(modelId: string): boolean {
-  return /hunyuan|cogvideo/i.test(modelId);
-}
 
 const MAX_REF_EDGE = 1280;
 const IMAGE_DECODE_TIMEOUT_MS = 8_000;
@@ -165,6 +159,7 @@ export function KreaVideoPanel({
   const [faceSwapError, setFaceSwapError] = useState<string | null>(null);
   const [attachBusy, setAttachBusy] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
+  const hardwareAdvice = useHardwareAdvice();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -183,16 +178,18 @@ export function KreaVideoPanel({
     () => VIDEO_PROVIDERS.find((p) => p.id === activeModelId) ?? VIDEO_PROVIDERS[0],
     [activeModelId],
   );
+  const autoSelected = activeModelId === AUTO_MODEL_ID;
 
   const filteredModels = useMemo(() => {
     const capability = shotMode === 'text' ? 'TEXT_TO_VIDEO' : 'IMAGE_TO_VIDEO';
     let list = [...VIDEO_PROVIDERS].filter((p) => p.capability === capability);
+    list = list.filter((p) => hardwareAdvice.compatible(p.id, 'video'));
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter((p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
     }
     return sortProviders(list, sortKey);
-  }, [search, sortKey, shotMode]);
+  }, [search, sortKey, shotMode, hardwareAdvice]);
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -209,20 +206,19 @@ export function KreaVideoPanel({
   useEffect(() => {
     const capability = shotMode === 'text' ? 'TEXT_TO_VIDEO' : 'IMAGE_TO_VIDEO';
     if (activeSpec.capability === capability) return;
-    const next = VIDEO_PROVIDERS.find((p) => p.capability === capability && !isCudaOnlyLocal(p.id));
+    if (autoSelected) return;
+    const next = VIDEO_PROVIDERS.find((p) => p.capability === capability && hardwareAdvice.compatible(p.id, 'video'));
     if (next) onModelChange(next.id);
-  }, [shotMode, activeSpec.capability, activeSpec.id, onModelChange]);
+  }, [shotMode, activeSpec.capability, activeSpec.id, onModelChange, autoSelected, hardwareAdvice]);
 
-  // If a previous session left Hunyuan/CogVideo selected, fall back to Wan on Mac.
   useEffect(() => {
-    if (!isCudaOnlyLocal(activeModelId)) return;
-    const wan = VIDEO_PROVIDERS.find((p) => /ti2v|anes1032/i.test(p.id))
-      ?? VIDEO_PROVIDERS.find((p) => /wan3|alibaba\/wan3/i.test(p.id));
-    if (wan) onModelChange(wan.id);
-  }, [activeModelId, onModelChange]);
+    if (autoSelected) return;
+    if (hardwareAdvice.compatible(activeModelId, 'video')) return;
+    onModelChange(AUTO_MODEL_ID);
+  }, [activeModelId, autoSelected, hardwareAdvice, onModelChange]);
 
   const handleSelectModel = (model: VideoProviderSpec) => {
-    if (isCudaOnlyLocal(model.id)) return;
+    if (!hardwareAdvice.compatible(model.id, 'video')) return;
     const isReady = readyModelIds.includes(model.id);
     if (!isReady && model.apiKeyRequired) {
       const info = API_KEY_NAMES[model.id] ?? { key: `${model.id.toUpperCase()}_KEY`, label: `${model.name} API Key` };
@@ -545,10 +541,13 @@ export function KreaVideoPanel({
           data-active={modelMenuOpen}
           onClick={toggleModelMenu}
         >
-          <div className={styles.cardIconBox}>{MODEL_ICONS[activeSpec.id] ?? '⚡'}</div>
+          <div className={styles.cardIconBox}>{autoSelected ? '✨' : (MODEL_ICONS[activeSpec.id] ?? '⚡')}</div>
           <div className={styles.cardMeta}>
             <div className={styles.cardSublabel}>Model</div>
-            <div className={styles.cardValue}>{activeSpec.name}</div>
+            <div className={styles.cardValue}>{autoSelected ? '✨ Авто (Оптимально для текущего железа)' : activeSpec.name}</div>
+            {autoSelected && hardwareAdvice.autoHint('video') ? (
+              <div className={styles.autoHint}>{hardwareAdvice.autoHint('video')}</div>
+            ) : null}
           </div>
           <span className={styles.cardChevron}>{modelMenuOpen ? '▴' : '▾'}</span>
         </div>
@@ -591,10 +590,28 @@ export function KreaVideoPanel({
             </div>
 
             <div className={styles.popoverList}>
+              <button
+                type="button"
+                className={styles.popoverItem}
+                data-selected={autoSelected || undefined}
+                onClick={() => {
+                  onModelChange(AUTO_MODEL_ID);
+                  setModelMenuOpen(false);
+                }}
+              >
+                <span className={styles.popoverItemIcon}>✨</span>
+                <div className={styles.popoverItemBody}>
+                  <div className={styles.popoverItemTop}>
+                    <span className={styles.popoverItemName}>Авто (Оптимально для текущего железа)</span>
+                  </div>
+                  <div className={styles.autoHint}>{hardwareAdvice.autoHint('video')}</div>
+                </div>
+                <span className={styles.popoverItemCheck}>{autoSelected ? '✓' : ''}</span>
+              </button>
               {filteredModels.map((m) => {
                 const isSelected = activeModelId === m.id;
                 const isReady = readyModelIds.includes(m.id);
-                const cudaOnly = isCudaOnlyLocal(m.id);
+                const cudaOnly = false;
                 const elo = ELO_RATINGS[m.id] ?? 1150;
                 const eloPct = Math.min(100, Math.max(10, ((elo - 1000) / 250) * 100));
 
@@ -917,9 +934,9 @@ export function KreaVideoPanel({
           type="button"
           className={styles.generateBtn}
           onClick={() => {
-            if (isCudaOnlyLocal(activeModelId)) {
+            if (!autoSelected && !hardwareAdvice.compatible(activeModelId, 'video')) {
               setAttachError(
-                'Эта модель на Mac зависает при загрузке. Выберите Wan 2.2 TI2V или облако (Wan 3.0 / Kling / Seedance).',
+                'Эта модель не запускается на текущем железе. Выберите Авто или совместимую модель.',
               );
               return;
             }

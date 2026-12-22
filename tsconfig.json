@@ -17,7 +17,12 @@
     "noFallthroughCasesInSwitch": true,
 
     "forceConsistentCasingInFileNames": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": ["src/shared/*"],
+      "@renderer/*": ["src/renderer/src/*"]
+    }
   },
   "include": ["src"]
 }

@@ -133,6 +133,9 @@ export function TranscriptPage(): ReactNode {
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [doc, setDoc] = useState<TranscriptDoc | null>(null);
   const [pulling, setPulling] = useState(false);
+  const [pullTick, setPullTick] = useState({ elapsed: 0, percent: 0, detail: '' });
+  const pullStartedAt = useRef(0);
+  const pullGeneration = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<AskMode>('summary');
@@ -283,8 +286,20 @@ export function TranscriptPage(): ReactNode {
     };
   }, [films, shelf]);
 
+  const stopPull = () => {
+    pullGeneration.current += 1;
+    void window.api?.cancelTranscribe?.();
+    setPulling(false);
+    setPullTick({ elapsed: 0, percent: 0, detail: '' });
+    setError(t('transcript.pull_cancelled'));
+  };
+
   const pull = async (path: string, name: string) => {
     if (!path || !window.api?.transcribeAudio) return;
+    const generation = pullGeneration.current + 1;
+    pullGeneration.current = generation;
+    pullStartedAt.current = Date.now();
+    setPullTick({ elapsed: 0, percent: 2, detail: t('transcript.pulling') });
     setPulling(true);
     setError(null);
     setAnswer(null);
@@ -306,6 +321,7 @@ export function TranscriptPage(): ReactNode {
         model_size: 'medium',
         thorough: true,
       });
+      if (pullGeneration.current !== generation) return;
       const text = result.full_text.trim();
       const segments = (result.segments ?? [])
         .map((segment) => ({
@@ -332,9 +348,12 @@ export function TranscriptPage(): ReactNode {
       setShelf(listShelf());
       if (sourceRef.current === path) setDoc(next);
     } catch (err) {
+      if (pullGeneration.current !== generation) return;
       const raw = ipcMessage(err);
       setDoc(null);
-      if (/WHISPER_NOT_INSTALLED/i.test(raw)) {
+      if (/CANCELLED|aborted/i.test(raw)) {
+        setError(t('transcript.pull_cancelled'));
+      } else if (/WHISPER_NOT_INSTALLED/i.test(raw)) {
         setError(t('transcript.whisper_missing'));
       } else if (/timeout|aborted due to timeout/i.test(raw)) {
         setError(t('transcript.pull_timeout'));
@@ -342,9 +361,31 @@ export function TranscriptPage(): ReactNode {
         setError(raw);
       }
     } finally {
-      setPulling(false);
+      if (pullGeneration.current === generation) {
+        setPulling(false);
+        setPullTick({ elapsed: 0, percent: 0, detail: '' });
+      }
     }
   };
+
+  useEffect(() => {
+    if (!pulling) return;
+    const tick = () => {
+      const elapsed = Math.max(0, Math.round((Date.now() - pullStartedAt.current) / 1000));
+      setPullTick((prev) => ({ ...prev, elapsed }));
+      void window.api?.getTranscribeProgress?.().then((progress) => {
+        if (!progress) return;
+        setPullTick((prev) => ({
+          elapsed: progress.elapsed_sec > 0 ? Math.round(progress.elapsed_sec) : prev.elapsed,
+          percent: Math.max(prev.percent, progress.percent || 0),
+          detail: progress.detail || prev.detail,
+        }));
+      }).catch(() => undefined);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [pulling]);
 
   const pullFlag = searchParams.get('pull');
 
@@ -825,20 +866,39 @@ export function TranscriptPage(): ReactNode {
             {t('transcript.pick_audio')}
           </button>
           {source ? (
-            <button
-              type="button"
-              className={styles.primary}
-              onClick={() => { void pull(source, sourceName); }}
-              disabled={pulling}
-            >
-              {pulling ? t('transcript.pulling') : doc ? t('transcript.repull') : t('transcript.pull')}
-            </button>
+            pulling ? (
+              <button type="button" className={styles.button} onClick={stopPull}>
+                {t('transcript.pull_stop')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={styles.primary}
+                onClick={() => { void pull(source, sourceName); }}
+              >
+                {doc ? t('transcript.repull') : t('transcript.pull')}
+              </button>
+            )
           ) : null}
         </div>
       </div>
 
       {youtubeBusy ? <p className={styles.status}>{t('transcript.youtube_busy')}</p> : null}
-      {pulling ? <p className={styles.status}>{t('transcript.pulling_hint')}</p> : null}
+      {pulling ? (
+        <div className={styles.pullStatus} role="status" aria-live="polite">
+          <strong>
+            {t('transcript.pulling_tick', {
+              elapsed: clock(pullTick.elapsed),
+              percent: Math.max(4, pullTick.percent),
+            })}
+          </strong>
+          <div className={styles.pullTrack}>
+            <div className={styles.pullFill} style={{ width: `${Math.min(100, Math.max(4, pullTick.percent))}%` }} />
+          </div>
+          {pullTick.detail ? <p className={styles.status}>{pullTick.detail}</p> : null}
+          <p className={styles.status}>{t('transcript.pulling_hint')}</p>
+        </div>
+      ) : null}
       {error ? <p className={styles.error}>{error}</p> : null}
 
       {source && !doc && !pulling && !error ? (

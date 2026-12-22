@@ -38,6 +38,14 @@ export interface Asset {
   readonly promptConsumed?: boolean | null;
   readonly videoStatus?: string | null;
   readonly quality?: GenerationResult['quality'] | null;
+  readonly compute?: {
+    profileId: string;
+    profileName?: string;
+    shortName: string;
+    durationSec: number;
+    costUsd: number;
+    precisionMode?: string;
+  } | null;
 }
 
 /* ─── Generation types ──────────────────────────────────────────────── */
@@ -62,6 +70,7 @@ export interface GenerationResult {
   readonly providerId?: string;
   readonly videoStatus?: string;
   readonly promptConsumed?: boolean;
+  readonly compute?: Asset['compute'];
   readonly quality?: {
     duration_sec?: number;
     fps?: number;
@@ -74,6 +83,16 @@ export interface GenerationResult {
     prompt_wan?: string;
     prompt_intent?: string;
     prompt_english?: string;
+    source_duration_sec?: number;
+    width?: number;
+    height?: number;
+    resolution?: string;
+    backend?: string;
+    model_id?: string;
+    elapsed_sec?: number;
+    quality_benchmark?: string;
+    source_video?: string;
+    character_image?: string;
   };
 }
 

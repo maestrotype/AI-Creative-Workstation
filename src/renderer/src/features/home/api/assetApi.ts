@@ -59,6 +59,7 @@ export async function fetchRecentAssets(limit = 80): Promise<Asset[]> {
       promptConsumed: row.prompt_consumed ?? null,
       videoStatus: row.status ?? null,
       quality: (row.quality ?? null) as Asset['quality'],
+      compute: row.compute ?? null,
     };
   });
 }

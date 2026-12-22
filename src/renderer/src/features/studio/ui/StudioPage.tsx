@@ -9,6 +9,7 @@ import { safeStudioFrom, studioReturnLabelKey } from '../model/studioReturn';
 import { DownloadProgress, type DownloadProgressState } from './DownloadProgress';
 import { StudioResources, type LoadedResident } from './StudioResources';
 import { IntelligencePanel } from './IntelligencePanel';
+import { CloudComputePanel } from './CloudComputePanel';
 
 interface Model {
   id: string;
@@ -38,7 +39,7 @@ function isHeavyFamily(family: EngineFamily): boolean {
 }
 
 function isHeavyModelId(modelId: string): boolean {
-  return /flux|wan|sdxl|stable-diffusion|anes1032|ti2v/i.test(modelId);
+  return /flux|wan|sdxl|stable-diffusion|anes1032|ti2v|animate/i.test(modelId);
 }
 
 function prettyLoadedKey(key: string): string {
@@ -110,6 +111,7 @@ export function StudioPage(): ReactNode {
   });
   const [ollamaBusy, setOllamaBusy] = useState(false);
   const [showAdvancedVideo, setShowAdvancedVideo] = useState(false);
+  const [animateStatus, setAnimateStatus] = useState<Awaited<ReturnType<NonNullable<Window['api']>['getWanAnimateStatus']>> | null>(null);
   const [swapConfirm, setSwapConfirm] = useState<{ modelId: string; names: string[] } | null>(null);
 
   const toCacheKey = (modelId: string) => modelId.replaceAll('/', '__');
@@ -252,6 +254,7 @@ export function StudioPage(): ReactNode {
         });
     }, 2500);
     const ollamaTimer = window.setInterval(() => { void refreshOllama(); }, 6000);
+    void window.api?.getWanAnimateStatus?.().then(setAnimateStatus).catch(() => setAnimateStatus(null));
 
     return () => {
       cleanupModels();
@@ -625,6 +628,7 @@ export function StudioPage(): ReactNode {
 
       <p className={styles.lead}>{t('studio.lead')}</p>
       <IntelligencePanel />
+      <CloudComputePanel />
 
       {resources ? (
         <StudioResources
@@ -1163,6 +1167,26 @@ export function StudioPage(): ReactNode {
                       <span className={styles.modelType}>
                         {m.type} · {m.size} · <span style={{ opacity: 0.7 }}>{t(m.noteKey)}</span>
                       </span>
+                      {m.id === 'Wan-AI/Wan2.2-Animate-14B' && animateStatus ? (
+                        <span className={styles.modelType}>
+                          {(animateStatus.statuses || []).map((item) => t(`studio.animate_status_${item}`)).join(' · ')}
+                          {animateStatus.backend || animateStatus.required_backend
+                            ? ` · ${animateStatus.backend || animateStatus.required_backend}`
+                            : ''}
+                          {animateStatus.required_vram_bytes
+                            ? ` · ${t('studio.animate_memory', {
+                              vram: Math.round(animateStatus.required_vram_bytes / 1024 ** 3),
+                              recommended: Math.round((animateStatus.recommended_vram_bytes || 0) / 1024 ** 3),
+                              ram: Math.round((animateStatus.required_system_ram_bytes || 0) / 1024 ** 3),
+                            })}`
+                            : ''}
+                          {` · ${t('studio.animate_tasks')}`}
+                          {animateStatus.quality_benchmark === 'unavailable'
+                            ? ` · ${t('studio.animate_benchmark_unavailable')}`
+                            : ''}
+                          {(animateStatus.compatibility_reasons || []).slice(0, 2).map((reason) => ` · ${reason}`).join('')}
+                        </span>
+                      ) : null}
                     </div>
                     {m.cloud && !localModel && (
                       <Link className={styles.textButton} to="/settings">{t('studio.runway_need_key')}</Link>

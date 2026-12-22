@@ -11,6 +11,9 @@ import { useCreateStore, type CreateMedium } from '../../store/createStore';
 import { isAiVideoProvider, isAnimationProvider } from '../../model/videoCapability';
 import { ModelPicker, ModelPickerTrigger } from '../ModelPicker/ModelPicker';
 import { KreaVideoPanel } from '../KreaVideoPanel/KreaVideoPanel';
+import { CharacterReplacePanel } from '../CharacterReplacePanel/CharacterReplacePanel';
+import { AUTO_MODEL_ID } from '@shared/model-auto-select';
+import { useHardwareAdvice } from '../../../studio/model/useHardwareAdvice';
 import styles from './IntentStep.module.css';
 
 const FORMATS: GenerationFormat[] = ['square', 'portrait', 'wide'];
@@ -48,11 +51,24 @@ export function IntentStep(): ReactNode {
   const videoShotMode = useCreateStore((s) => s.videoShotMode);
   const setVideoShotMode = useCreateStore((s) => s.setVideoShotMode);
   const startGeneration = useCreateStore((s) => s.startGeneration);
+  const sourceVideoPath = useCreateStore((s) => s.sourceVideoPath);
+  const characterImagePath = useCreateStore((s) => s.characterImagePath);
+  const replaceResolution = useCreateStore((s) => s.replaceResolution);
+  const replaceSteps = useCreateStore((s) => s.replaceSteps);
+  const replaceSeed = useCreateStore((s) => s.replaceSeed);
+  const sourceDurationSec = useCreateStore((s) => s.sourceDurationSec);
+  const setSourceVideoPath = useCreateStore((s) => s.setSourceVideoPath);
+  const setCharacterImagePath = useCreateStore((s) => s.setCharacterImagePath);
+  const setReplaceResolution = useCreateStore((s) => s.setReplaceResolution);
+  const setReplaceSteps = useCreateStore((s) => s.setReplaceSteps);
+  const setReplaceSeed = useCreateStore((s) => s.setReplaceSeed);
+  const setSourceDurationSec = useCreateStore((s) => s.setSourceDurationSec);
   const [readyModels, setReadyModels] = useState<ReadyModel[]>([]);
   const [activeModelId, setActiveModelId] = useState<string>('');
   const [engineStatus, setEngineStatus] = useState<'ready' | 'starting' | 'error' | 'stopped'>('starting');
   const [engineRestarting, setEngineRestarting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const hardwareAdvice = useHardwareAdvice();
 
   const refreshEngine = async () => {
     if (!window.api?.getEngineStatus) {
@@ -91,19 +107,26 @@ export function IntentStep(): ReactNode {
     const ready = models
       .filter((m: { status: string; type?: string; id: string; name: string }) => m.status === 'ready' && m.type === type)
       .filter((m: { id: string }) => {
-        if (medium === 'video') return isAiVideoProvider(m.id);
-        if (medium === 'animate') return isAnimationProvider(m.id);
-        return true;
+        if (medium === 'video' && !isAiVideoProvider(m.id)) return false;
+        if (medium === 'animate' && !isAnimationProvider(m.id)) return false;
+        return hardwareAdvice.compatible(m.id, medium === 'image' ? 'image' : 'video');
       })
       .map((m: { id: string; name: string }) => ({ id: m.id, name: m.name }));
     setReadyModels(ready);
     const active = medium === 'image'
       ? await window.api.getActiveModel()
       : await window.api.getActiveVideoModel();
-    const nextId = (active && ready.some((m) => m.id === active) ? active : ready[0]?.id) ?? '';
+    const nextId = (!active || active === AUTO_MODEL_ID)
+      ? AUTO_MODEL_ID
+      : (!hardwareAdvice.compatible(active, medium === 'image' ? 'image' : 'video') || (!ready.some((m) => m.id === active) && !/runway|kling|seedance|wan3|luma|minimax|h3/i.test(active))
+        ? AUTO_MODEL_ID
+        : active);
     setActiveModelId(nextId);
-    if (nextId && nextId !== active && medium === 'image') {
+    if (nextId !== active && medium === 'image') {
       await window.api.setActiveModel(nextId);
+    }
+    if (nextId !== active && medium !== 'image') {
+      await window.api.setActiveVideoModel(nextId);
     }
   };
 
@@ -123,7 +146,7 @@ export function IntentStep(): ReactNode {
       unsubEngine();
       window.clearInterval(timer);
     };
-  }, [medium]);
+  }, [medium, hardwareAdvice.state?.activeProfileId, hardwareAdvice.hardware?.gpuName]);
 
   const handleMedium = (next: CreateMedium) => {
     if (next === medium) return;
@@ -131,6 +154,7 @@ export function IntentStep(): ReactNode {
       ...JOBS.map((item) => t(`create.placeholder_${item}`)),
       t('create.placeholder_video'),
       t('create.placeholder_animate'),
+      t('create.placeholder_replace'),
     ];
     const current = prompt.trim();
     if (!current || placeholders.includes(current)) {
@@ -168,12 +192,16 @@ export function IntentStep(): ReactNode {
     ? 'create.what_to_create_video'
     : medium === 'animate'
       ? 'create.what_to_create_animate'
-      : 'create.what_to_create';
+      : medium === 'replace'
+        ? 'create.what_to_create_replace'
+        : 'create.what_to_create';
   const leadKey = medium === 'video'
     ? 'create.video_lead'
     : medium === 'animate'
       ? 'create.animate_lead'
-      : 'create.photos_lead';
+      : medium === 'replace'
+        ? 'create.replace_lead'
+        : 'create.photos_lead';
 
   const readyModelIds = readyModels.map((m) => m.id);
   const capabilityFilter = medium === 'video'
@@ -259,9 +287,49 @@ export function IntentStep(): ReactNode {
         >
           {t('create.medium_animate')}
         </button>
+        <button
+          type="button"
+          className={styles.jobBtn}
+          data-checked={medium === 'replace'}
+          onClick={() => handleMedium('replace')}
+        >
+          {t('create.medium_replace')}
+        </button>
       </div>
 
-      {medium === 'video' ? (
+      {medium === 'replace' ? (
+        <CharacterReplacePanel
+          prompt={prompt}
+          onPromptChange={setPrompt}
+          sourceVideoPath={sourceVideoPath}
+          characterImagePath={characterImagePath}
+          onPickVideo={() => {
+            void window.api?.pickVideo?.().then(async (path) => {
+              if (!path) return;
+              await window.api?.rememberDroppedMedia?.(path);
+              setSourceVideoPath(path);
+              const sec = await window.api?.probeMediaDuration?.(path);
+              setSourceDurationSec(typeof sec === 'number' && sec > 0 ? sec : null);
+            });
+          }}
+          onPickCharacter={() => {
+            void window.api?.pickImage?.().then(async (path) => {
+              if (!path) return;
+              await window.api?.rememberDroppedMedia?.(path);
+              setCharacterImagePath(path);
+            });
+          }}
+          resolution={replaceResolution}
+          onResolutionChange={setReplaceResolution}
+          sampleSteps={replaceSteps}
+          onSampleStepsChange={setReplaceSteps}
+          seed={replaceSeed}
+          onSeedChange={setReplaceSeed}
+          sourceDurationSec={sourceDurationSec}
+          onGenerate={() => { startGeneration(); }}
+          canGenerate={Boolean(sourceVideoPath && characterImagePath && engineReady)}
+        />
+      ) : medium === 'video' ? (
         <KreaVideoPanel
           prompt={prompt}
           onPromptChange={setPrompt}
@@ -337,19 +405,21 @@ export function IntentStep(): ReactNode {
             <div className={styles.field}>
               <span className={styles.label}>{t('create.model')}</span>
               {medium === 'image' ? (
-                readyModels.length === 0 ? (
-                  <p className={styles.hint}>{t('create.no_model_installed')}</p>
-                ) : (
+                <>
                   <select
                     className={styles.select}
-                    value={activeModelId}
+                    value={activeModelId || AUTO_MODEL_ID}
                     onChange={(e) => { void handleModelChange(e.target.value); }}
                   >
+                    <option value={AUTO_MODEL_ID}>{t('compute.auto_model')}</option>
                     {readyModels.map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </select>
-                )
+                  {activeModelId === AUTO_MODEL_ID && hardwareAdvice.autoHint('image') ? (
+                    <p className={styles.hint}>{hardwareAdvice.autoHint('image')}</p>
+                  ) : null}
+                </>
               ) : (
                 <>
                   <ModelPickerTrigger

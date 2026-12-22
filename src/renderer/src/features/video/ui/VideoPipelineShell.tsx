@@ -479,6 +479,7 @@ function StageBrief(): ReactNode {
           onChange={(e) => d.setScriptModel(e.target.value)}
           disabled={busy}
         >
+          <option value="auto">✨ Авто (Оптимально для текущего железа)</option>
           <option value="qwen2.5:32b">Qwen 2.5 32B</option>
           <option value="qwen2.5:14b">Qwen 2.5 14B</option>
           <option value="qwen2.5:7b">Qwen 2.5 7B (Быстрая)</option>

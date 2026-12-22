@@ -9,6 +9,8 @@ from typing import Any
 IMAGE_ANIMATION = "IMAGE_ANIMATION"
 IMAGE_TO_VIDEO = "IMAGE_TO_VIDEO"
 TEXT_TO_VIDEO = "TEXT_TO_VIDEO"
+VIDEO_TO_VIDEO = "VIDEO_TO_VIDEO"
+CHARACTER_REPLACEMENT = "CHARACTER_REPLACEMENT"
 
 # Prompt-driven product clip. SVD is not this.
 AI_VIDEO_CAPABILITIES = frozenset({IMAGE_TO_VIDEO})
@@ -180,6 +182,23 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "typical_frames": 81,
         "prompt_consumed": True,
     },
+    "Wan-AI/Wan2.2-Animate-14B": {
+        "id": "Wan-AI/Wan2.2-Animate-14B",
+        "capability": CHARACTER_REPLACEMENT,
+        "supports_text_prompt": True,
+        "supports_image_conditioning": True,
+        "supports_video_conditioning": True,
+        "supports_camera_motion": True,
+        "supports_object_motion": True,
+        "supports_scene_description": True,
+        "supports_duration_control": False,
+        "supports_negative_prompt": False,
+        "typical_fps": 30,
+        "typical_frames_mac": 0,
+        "typical_frames": 77,
+        "prompt_consumed": True,
+        "requires_cuda": True,
+    },
     "tencent/HunyuanVideo": {
         "id": "tencent/HunyuanVideo",
         "capability": IMAGE_TO_VIDEO,
@@ -218,6 +237,8 @@ def normalize_model_id(model_id: str) -> str:
         return "MiniMaxAI/MiniMax-H3"
     if "ti2v" in lower or "anes1032" in lower:
         return "Anes1032/Wan2.2-TI2V-5B-mlx-q8"
+    if "animate" in lower and "wan" in lower:
+        return "Wan-AI/Wan2.2-Animate-14B"
     if "ltx" in lower:
         return "Lightricks/LTX-Video"
     if "cogvideo" in lower:
@@ -265,7 +286,7 @@ def prompt_wants_ai_video(prompt: str) -> bool:
 def resolve_mode(mode: str | None, *, prompt: str, model_id: str) -> str:
     """ai_video | image_animation | t2v"""
     requested = (mode or "").strip().lower()
-    if requested in ("ai_video", "image_animation", "t2v"):
+    if requested in ("ai_video", "image_animation", "t2v", "character_replacement"):
         return requested
     cap = capability_of(model_id)
     if cap == TEXT_TO_VIDEO:
@@ -280,6 +301,8 @@ def required_capability(mode: str) -> str:
         return IMAGE_ANIMATION
     if mode == "t2v":
         return TEXT_TO_VIDEO
+    if mode == "character_replacement":
+        return CHARACTER_REPLACEMENT
     return IMAGE_TO_VIDEO
 
 
@@ -298,6 +321,12 @@ def mismatch_message(mode: str, model_id: str) -> str:
         return (
             "VIDEO_CAPABILITY_UNSUPPORTED: Image animation needs SVD. "
             f"{model_id or 'No model'} is {cap}."
+        )
+    if mode == "character_replacement":
+        return (
+            "VIDEO_CAPABILITY_UNSUPPORTED: Character replacement needs Wan 2.2 Animate. "
+            f"{model_id or 'No model'} is {cap}, not CHARACTER_REPLACEMENT. "
+            "Wan 2.2 TI2V-5B is image-to-video and cannot replace a character in a source clip."
         )
     return (
         "VIDEO_CAPABILITY_UNSUPPORTED: Text-to-video needs Wan. "

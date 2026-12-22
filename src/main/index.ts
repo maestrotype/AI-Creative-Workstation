@@ -38,6 +38,13 @@ import {
   type YoutubeDownloadKind,
 } from '../shared/youtubeDownload';
 import { registerOllamaIpc, stopOllamaIfStartedByApp, prepareOllamaForScript } from './ollamaEngine';
+import { ComputeRouterService } from './computeRouter';
+import { HardwareDetectorService } from './hardwareDetector';
+import { CloudBillingService } from './cloudBilling';
+import { AUTO_MODEL_ID, pickAutoModel, recommendedPack, resolveModelForHardware } from '../shared/model-auto-select';
+import { isModelCompatible } from '../shared/hardware-detect';
+import { PROVIDER_KEY_URLS, isCloudProviderId } from '../shared/cloud-billing';
+import { isComputeProfileId, type PipelineKind } from '../shared/compute-providers.config';
 
 app.setName('AI Creative Workstation');
 process.title = 'AI Creative Workstation';
@@ -489,16 +496,25 @@ function formatSidecarDetail(detail: unknown, status: number, raw: string): stri
   return clipped || `HTTP ${status}`;
 }
 
-async function sidecarJson(path: string, body: unknown, timeoutMs = 120_000): Promise<Record<string, unknown>> {
+async function sidecarJson(
+  path: string,
+  body: unknown,
+  timeoutMs = 120_000,
+  externalSignal?: AbortSignal,
+): Promise<Record<string, unknown>> {
   const ready = await ensureSidecarReady();
   if (!ready.ok) {
     throw new Error(ready.error || 'Sidecar unavailable');
   }
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = externalSignal
+    ? AbortSignal.any([timeout, externalSignal])
+    : timeout;
   const res = await net.fetch(`${SIDECAR_URL}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
   });
   const data = (await res.json().catch(() => ({}))) as { detail?: unknown };
   if (!res.ok) {
@@ -506,6 +522,8 @@ async function sidecarJson(path: string, body: unknown, timeoutMs = 120_000): Pr
   }
   return data as Record<string, unknown>;
 }
+
+let transcribeAbort: AbortController | null = null;
 
 function killDownload(modelId: string | null): void {
   if (!modelId) return;
@@ -586,6 +604,84 @@ function putSettingValue(key: string, value: string): void {
     .run();
 }
 
+const hardwareDetector = new HardwareDetectorService();
+let computeRouter: ComputeRouterService;
+const cloudBilling = new CloudBillingService({
+  getSetting: getSettingValue,
+  putSetting: putSettingValue,
+  fetch: (url, init) => net.fetch(url, init),
+  hourlyRate: (id) => computeRouter.getState().profiles.find((profile) => profile.id === id)?.hourlyRateUsd ?? 0,
+  activeProfileId: () => computeRouter.getActiveProfileId(),
+});
+computeRouter = new ComputeRouterService({
+  getSetting: getSettingValue,
+  putSetting: putSettingValue,
+  fetch: (url, init) => net.fetch(url, init),
+  localSidecarUrl: SIDECAR_URL,
+  ensureLocalSidecar: () => ensureSidecarReady(),
+  hardware: hardwareDetector,
+  billing: cloudBilling,
+});
+
+function activePassport() {
+  return hardwareDetector.passportFor(computeRouter.getActiveProfile());
+}
+
+function resolveJobModel(kind: PipelineKind, modelId: string | null | undefined): string {
+  return resolveModelForHardware(kind, modelId, activePassport()).modelId;
+}
+
+function computePublicState() {
+  const profile = computeRouter.getActiveProfile();
+  const hardware = hardwareDetector.passportFor(profile);
+  return {
+    ...computeRouter.getState(),
+    hardware,
+    advice: {
+      llm: pickAutoModel('llm', hardware),
+      image: pickAutoModel('image', hardware),
+      video: pickAutoModel('video', hardware),
+      '3d': pickAutoModel('3d', hardware),
+      voice: pickAutoModel('voice', hardware),
+    },
+    billing: cloudBilling.getState(),
+  };
+}
+
+function applyAutoModelsIfNeeded(): void {
+  const hardware = activePassport();
+  if (getSettingValue('compute_auto_default_v1') !== '1') {
+    putSettingValue(ACTIVE_MODEL_KEY, AUTO_MODEL_ID);
+    putSettingValue(ACTIVE_VIDEO_MODEL_KEY, AUTO_MODEL_ID);
+    putSettingValue(ACTIVE_3D_MODEL_KEY, AUTO_MODEL_ID);
+    putSettingValue('compute_auto_default_v1', '1');
+    return;
+  }
+  const image = getSettingValue(ACTIVE_MODEL_KEY);
+  if (!image || image === AUTO_MODEL_ID || !isModelCompatible(image, hardware, 'image')) {
+    putSettingValue(ACTIVE_MODEL_KEY, AUTO_MODEL_ID);
+  }
+  const video = getSettingValue(ACTIVE_VIDEO_MODEL_KEY);
+  if (!video || video === AUTO_MODEL_ID || !isModelCompatible(video, hardware, 'video')) {
+    putSettingValue(ACTIVE_VIDEO_MODEL_KEY, AUTO_MODEL_ID);
+  }
+  const mesh = getSettingValue(ACTIVE_3D_MODEL_KEY);
+  if (!mesh || mesh === AUTO_MODEL_ID || !isModelCompatible(mesh, hardware, '3d')) {
+    putSettingValue(ACTIVE_3D_MODEL_KEY, AUTO_MODEL_ID);
+  }
+}
+
+function fileToDataUrl(filePath: string): string | null {
+  try {
+    if (!filePath || !existsSync(filePath)) return null;
+    const ext = extname(filePath).toLowerCase();
+    const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+    return `data:${mime};base64,${readFileSync(filePath).toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
 function listReadyModels(kind: 'image' | 'video' | '3d' = 'image'): { id: string; name: string }[] {
   const db = getDb();
   const rows = db
@@ -618,12 +714,15 @@ function listReadyModels(kind: 'image' | 'video' | '3d' = 'image'): { id: string
 }
 
 function resolveActiveModelId(): string | null {
-  const ready = listReadyModels('image');
-  if (ready.length === 0) return null;
   const stored = getSettingValue(ACTIVE_MODEL_KEY);
-  if (stored && ready.some((m) => m.id === stored)) return stored;
-  putSettingValue(ACTIVE_MODEL_KEY, ready[0].id);
-  return ready[0].id;
+  if (!stored || stored === AUTO_MODEL_ID) return AUTO_MODEL_ID;
+  const ready = listReadyModels('image');
+  if (stored && ready.some((m) => m.id === stored) && isModelCompatible(stored, activePassport(), 'image')) {
+    return stored;
+  }
+  if (ready.length === 0) return AUTO_MODEL_ID;
+  putSettingValue(ACTIVE_MODEL_KEY, AUTO_MODEL_ID);
+  return AUTO_MODEL_ID;
 }
 
 const RUNWAY_MODEL_ID = 'runwayml/gen4.5';
@@ -744,6 +843,8 @@ function h3ModelRow() {
 function resolveActiveVideoModelId(): string | null {
   const ready = listReadyModels('video');
   const stored = getSettingValue(ACTIVE_VIDEO_MODEL_KEY);
+  if (!stored || stored === AUTO_MODEL_ID) return AUTO_MODEL_ID;
+  if (stored && !isModelCompatible(stored, activePassport(), 'video')) return AUTO_MODEL_ID;
   if (stored === RUNWAY_MODEL_ID && hasRunwayKey()) return stored;
   if (stored === H3_MODEL_ID && (ready.some((m) => m.id === H3_MODEL_ID) || hasH3Endpoint())) return stored;
   if (stored && ready.some((m) => m.id === stored)) return stored;
@@ -774,9 +875,10 @@ function resolveVideoModelForMode(mode: string): string | null {
 }
 
 function resolveActive3dModelId(): string | null {
-  const ready = listReadyModels('3d');
-  if (ready.length === 0) return null;
   const stored = getSettingValue(ACTIVE_3D_MODEL_KEY);
+  if (!stored || stored === AUTO_MODEL_ID) return AUTO_MODEL_ID;
+  const ready = listReadyModels('3d');
+  if (ready.length === 0) return AUTO_MODEL_ID;
   if (stored && ready.some((m) => m.id === stored)) return stored;
   const hunyuan = ready.find((m) => m.id === 'tencent/Hunyuan3D-2mini');
   const pick = hunyuan ?? ready[0];
@@ -1374,6 +1476,91 @@ function setupIpc() {
     }
   });
 
+  ipcMain.handle('compute-get-state', async () => computePublicState());
+  ipcMain.handle('compute-set-profile', async (_, id: string) => {
+    computeRouter.setActiveProfile(id);
+    if (id !== 'local') {
+      await computeRouter.ping(id).catch(() => null);
+      await cloudBilling.verifyAccount(isComputeProfileId(id) ? id : undefined).catch(() => null);
+    }
+    applyAutoModelsIfNeeded();
+    broadcast('models-updated');
+    return computePublicState();
+  });
+  ipcMain.handle('compute-update-profile', async (_, payload: {
+    id: string;
+    endpoint?: string;
+    llmEndpoint?: string;
+    comfyEndpoint?: string;
+    hourlyRateUsd?: number;
+    apiKey?: string;
+    provider?: string;
+    billingKey?: string;
+  }) => {
+    computeRouter.updateProfile(payload.id, payload);
+    if (isComputeProfileId(payload.id) && payload.id !== 'local') {
+      if (payload.provider) cloudBilling.setProvider(payload.id, payload.provider);
+      if (typeof payload.billingKey === 'string') cloudBilling.saveBillingKey(payload.id, payload.billingKey);
+    }
+    return computePublicState();
+  });
+  ipcMain.handle('compute-ping', async (_, id?: string) => {
+    const result = await computeRouter.ping(id);
+    if (id && id !== 'local') {
+      await cloudBilling.verifyAccount(isComputeProfileId(id) ? id : undefined).catch(() => null);
+    } else if (!id && computeRouter.getActiveProfileId() !== 'local') {
+      await cloudBilling.verifyAccount(computeRouter.getActiveProfileId()).catch(() => null);
+    }
+    return result;
+  });
+  ipcMain.handle('hardware-refresh', async () => {
+    hardwareDetector.scanLocal();
+    if (computeRouter.getActiveProfileId() !== 'local') {
+      await computeRouter.ping().catch(() => null);
+    }
+    applyAutoModelsIfNeeded();
+    return computePublicState();
+  });
+  ipcMain.handle('hardware-download-pack', async () => {
+    const pack = recommendedPack(activePassport());
+    const started: string[] = [];
+    for (const item of pack) {
+      if (item.type === 'llm') {
+        started.push(item.id);
+        continue;
+      }
+      if (item.type === 'voice') {
+        started.push(item.id);
+        continue;
+      }
+      setupDownload(getDb(), { id: item.id, name: item.name, type: item.type });
+      started.push(item.id);
+    }
+    return { ok: true, models: started, pack };
+  });
+  ipcMain.handle('billing-verify', async (_, profileId?: string) => {
+    await cloudBilling.verifyAccount(isComputeProfileId(profileId) ? profileId : undefined);
+    return computePublicState();
+  });
+  ipcMain.handle('billing-sync', async () => {
+    await cloudBilling.syncBalance();
+    return computePublicState();
+  });
+  ipcMain.handle('open-external-url', async (_, url: string) => {
+    if (!/^https:\/\//i.test(url)) return false;
+    await shell.openExternal(url);
+    return true;
+  });
+  ipcMain.handle('billing-provider-url', async (_, provider: string) => {
+    return isCloudProviderId(provider) ? PROVIDER_KEY_URLS[provider] : null;
+  });
+  ipcMain.handle('compute-compare', async (_, payload?: { kind?: string; modelId?: string }) => {
+    const kind = payload?.kind === 'video' || payload?.kind === '3d' || payload?.kind === 'llm' || payload?.kind === 'voice'
+      ? payload.kind
+      : 'image';
+    return computeRouter.compare(kind, payload?.modelId);
+  });
+
   ipcMain.handle('get-engine-status', async () => {
     if (engineStatus !== 'ready' && (await isSidecarAlive())) {
       setEngineStatus('ready');
@@ -1511,6 +1698,11 @@ function setupIpc() {
   ipcMain.handle('get-active-model', async () => resolveActiveModelId());
 
   ipcMain.handle('set-active-model', async (_, modelId: string) => {
+    if (modelId === AUTO_MODEL_ID) {
+      putSettingValue(ACTIVE_MODEL_KEY, AUTO_MODEL_ID);
+      broadcast('models-updated');
+      return true;
+    }
     const ready = listReadyModels('image');
     if (!ready.some((m) => m.id === modelId)) {
       throw new Error('Model is not installed');
@@ -1523,6 +1715,11 @@ function setupIpc() {
   ipcMain.handle('get-active-3d-model', async () => resolveActive3dModelId());
 
   ipcMain.handle('set-active-3d-model', async (_, modelId: string) => {
+    if (modelId === AUTO_MODEL_ID) {
+      putSettingValue(ACTIVE_3D_MODEL_KEY, AUTO_MODEL_ID);
+      broadcast('models-updated');
+      return true;
+    }
     const ready = listReadyModels('3d');
     if (!ready.some((m) => m.id === modelId)) {
       throw new Error('Model is not installed');
@@ -1538,6 +1735,11 @@ function setupIpc() {
     const id = (modelId || '').trim();
     if (!id) {
       putSettingValue(ACTIVE_VIDEO_MODEL_KEY, '');
+      broadcast('models-updated');
+      return true;
+    }
+    if (id === AUTO_MODEL_ID) {
+      putSettingValue(ACTIVE_VIDEO_MODEL_KEY, AUTO_MODEL_ID);
       broadcast('models-updated');
       return true;
     }
@@ -1576,12 +1778,20 @@ function setupIpc() {
     seed?: number;
     segments?: { prompt: string; seconds: number }[];
   }) => {
-    const ready = await ensureSidecarReady();
-    if (!ready.ok) {
-      throw new Error(ready.error || 'Sidecar unavailable');
+    const cloudProfile = computeRouter.getActiveProfile();
+    if (cloudProfile.local) {
+      const ready = await ensureSidecarReady();
+      if (!ready.ok) {
+        throw new Error(ready.error || 'Sidecar unavailable');
+      }
     }
     const mode = (payload.mode || 'ai_video').trim() || 'ai_video';
-    const modelId = payload.model_id || resolveVideoModelForMode(mode);
+    const requestedVideo = payload.model_id || resolveActiveVideoModelId() || resolveVideoModelForMode(mode);
+    const modelId = (mode === 'image_animation' || mode === 't2v' || mode === 'character_replacement')
+      ? (requestedVideo && requestedVideo !== AUTO_MODEL_ID ? requestedVideo : resolveVideoModelForMode(mode))
+      : (resolveJobModel('video', requestedVideo)
+        || resolveVideoModelForMode(mode)
+        || (!cloudProfile.local ? resolveJobModel('video', AUTO_MODEL_ID) : null));
     if (!modelId) {
       if (mode === 'image_animation') {
         throw new Error(
@@ -1602,7 +1812,7 @@ function setupIpc() {
     const useLtx = /ltx/i.test(modelId);
     const useCogVideo = /cogvideo/i.test(modelId);
     const useHunyuan = /hunyuan/i.test(modelId);
-    const useWan = /wan/i.test(modelId) && !useTi2v && !useWan3;
+    const useWan = /wan/i.test(modelId) && !useTi2v && !useWan3 && !/animate/i.test(modelId);
     const useSvd = /stable-video-diffusion|img2vid|svd/i.test(modelId) && !useTi2v;
 
     let apiSecret = '';
@@ -1643,6 +1853,12 @@ function setupIpc() {
     if (useLuma && !apiSecret) {
       throw new Error('VIDEO_CAPABILITY_UNSUPPORTED: Luma API key is missing. Set it in Settings.');
     }
+    const useAnimate = /animate/i.test(modelId) && /wan/i.test(modelId);
+    if (useAnimate) {
+      throw new Error(
+        'VIDEO_CAPABILITY_UNSUPPORTED: Wan 2.2 Animate is character replacement, not image-to-video. Use Create → Character replacement.',
+      );
+    }
     if (!useH3 && !useRunway && !useKling && !useSeedance && !useWan3 && !useLuma && !useWan && !useSvd && !useTi2v && !useLtx && !useCogVideo && !useHunyuan) {
       throw new Error('VIDEO_CAPABILITY_UNSUPPORTED: Unknown video provider.');
     }
@@ -1676,28 +1892,51 @@ function setupIpc() {
         preparedSpeechPath = '';
       }
     }
-    const res = await net.fetch(`${SIDECAR_URL}/api/generate/video`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: payload.prompt,
-        format: payload.format,
-        duration_sec: durationSec,
-        model_id: modelId,
-        image_path: payload.image_path || null,
-        image_base64: payload.image_base64 || null,
-        api_secret: apiSecret || null,
-        h3_endpoint: h3Endpoint || null,
-        mode,
-        num_frames: numFrames,
-        shot_index: payload.shot_index ?? null,
-        shot_total: payload.shot_total ?? null,
-        seed: payload.seed ?? null,
-        segments: payload.segments?.length ? payload.segments : null,
-      }),
-      signal: AbortSignal.timeout((payload.segments?.length ? 4 : 1) * 60 * 60 * 1000),
+    const videoBody = {
+      prompt: payload.prompt,
+      format: payload.format,
+      duration_sec: durationSec,
+      model_id: modelId,
+      image_path: cloudProfile.local ? (payload.image_path || null) : null,
+      image_base64: payload.image_base64 || (payload.image_path ? fileToDataUrl(payload.image_path) : null),
+      api_secret: apiSecret || null,
+      h3_endpoint: h3Endpoint || null,
+      mode,
+      num_frames: numFrames,
+      shot_index: payload.shot_index ?? null,
+      shot_total: payload.shot_total ?? null,
+      seed: payload.seed ?? null,
+      segments: payload.segments?.length ? payload.segments : null,
+    };
+    const routedVideo = await computeRouter.runPipeline({
+      kind: 'video',
+      modelId,
+      remoteBody: videoBody,
+      timeoutMs: (payload.segments?.length ? 4 : 1) * 60 * 60 * 1000,
+      local: async (adaptedModelId) => {
+        const res = await net.fetch(`${SIDECAR_URL}/api/generate/video`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...videoBody, model_id: adaptedModelId || modelId, image_path: payload.image_path || null }),
+          signal: AbortSignal.timeout((payload.segments?.length ? 4 : 1) * 60 * 60 * 1000),
+        });
+        const localBody = (await res.json().catch(() => ({}))) as {
+          detail?: unknown;
+          job_id?: string;
+          file_path?: string | null;
+          status?: string;
+          capability?: string;
+          provider_id?: string;
+          prompt_consumed?: boolean;
+          quality?: Record<string, unknown>;
+        };
+        if (!res.ok) {
+          throw new Error(localBody.detail != null ? String(localBody.detail).slice(0, 400) : `HTTP ${res.status}`);
+        }
+        return localBody as Record<string, unknown>;
+      },
     });
-    const body = (await res.json().catch(() => ({}))) as {
+    const body = routedVideo as {
       detail?: unknown;
       job_id?: string;
       file_path?: string | null;
@@ -1706,10 +1945,9 @@ function setupIpc() {
       provider_id?: string;
       prompt_consumed?: boolean;
       quality?: Record<string, unknown>;
+      compute?: unknown;
+      compute_note?: unknown;
     };
-    if (!res.ok) {
-      throw new Error(body.detail != null ? String(body.detail).slice(0, 400) : `HTTP ${res.status}`);
-    }
     let sourceFilePath = body.file_path ?? null;
     let filePath = sourceFilePath;
     let voiceApplied = false;
@@ -1789,6 +2027,7 @@ function setupIpc() {
             lip_sync_mode: lipSyncMode,
             postgen_warnings: postgenWarnings,
             source_video_path: filePath !== sourceFilePath ? sourceFilePath : null,
+            compute: body.compute ?? null,
           }, null, 2),
           'utf8',
         );
@@ -1809,6 +2048,92 @@ function setupIpc() {
       voice_applied: voiceApplied,
       lip_sync_mode: lipSyncMode,
       postgen_warnings: postgenWarnings,
+      compute: body.compute ?? null,
+      compute_note: body.compute_note ?? null,
+    };
+  });
+
+  ipcMain.handle('get-wan-animate-status', async () => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) {
+      return {
+        ready_to_run: false,
+        installed: false,
+        statuses: ['unsupported_hardware'],
+        compatibility_reasons: [ready.error || 'Sidecar unavailable'],
+        quality_benchmark: 'unavailable',
+      };
+    }
+    const res = await net.fetch(`${SIDECAR_URL}/api/wan-animate/status`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return res.json();
+  });
+
+  ipcMain.handle('generate-character-replace', async (_, payload: {
+    prompt: string;
+    video_path: string;
+    character_image_path: string;
+    resolution?: string;
+    sample_steps?: number;
+    seed?: number;
+    model_id?: string;
+    project_id?: string;
+    task_id?: string;
+  }) => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) {
+      throw new Error(ready.error || 'Sidecar unavailable');
+    }
+    const videoPath = resolveAllowedMediaFile(payload.video_path) || resolveAllowedVideoFile(payload.video_path);
+    const imagePath = resolveAllowedMediaFile(payload.character_image_path);
+    if (!videoPath) throw new Error('VIDEO_REQUIRED: Attach the source video.');
+    if (!imagePath) throw new Error('IMAGE_REQUIRED: Attach the replacement character image.');
+    const res = await net.fetch(`${SIDECAR_URL}/api/generate/character-replace`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: payload.prompt || '',
+        video_path: videoPath,
+        character_image_path: imagePath,
+        resolution: payload.resolution || '832x480',
+        sample_steps: payload.sample_steps ?? 20,
+        seed: payload.seed ?? null,
+        model_id: payload.model_id || 'Wan-AI/Wan2.2-Animate-14B',
+        project_id: payload.project_id || null,
+        task_id: payload.task_id || null,
+      }),
+      signal: AbortSignal.timeout(4 * 60 * 60 * 1000),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      detail?: unknown;
+      job_id?: string;
+      file_path?: string | null;
+      status?: string;
+      capability?: string;
+      provider_id?: string;
+      prompt_consumed?: boolean;
+      model_id?: string;
+      backend?: string;
+      quality?: Record<string, unknown>;
+    };
+    if (!res.ok) {
+      throw new Error(body.detail != null ? String(body.detail).slice(0, 400) : `HTTP ${res.status}`);
+    }
+    if (body.file_path) rememberPickedMedia(body.file_path);
+    return {
+      job_id: body.job_id,
+      file_path: body.file_path ?? null,
+      model_id: body.model_id || 'Wan-AI/Wan2.2-Animate-14B',
+      status: body.status ?? 'completed',
+      capability: body.capability,
+      provider_id: body.provider_id,
+      prompt_consumed: Boolean(body.prompt_consumed),
+      backend: body.backend,
+      quality: body.quality ?? null,
     };
   });
 
@@ -1855,41 +2180,56 @@ function setupIpc() {
     image_base64?: string;
     images_base64?: string[];
   }) => {
-    const ready = await ensureSidecarReady();
-    if (!ready.ok) {
-      throw new Error(ready.error || 'Sidecar unavailable');
-    }
-
-    const modelId = payload.model_id || resolveActiveModelId();
+    const modelId = resolveJobModel('image', payload.model_id || resolveActiveModelId())
+      || (!computeRouter.getActiveProfile().local ? 'black-forest-labs/FLUX.1-schnell' : null);
     if (!modelId) {
       throw new Error('NO_MODEL');
     }
-
-    const res = await net.fetch(`${SIDECAR_URL}/api/generate/image`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: payload.prompt,
-        format: payload.format,
-        style: payload.style,
-        job: payload.job || 'title',
-        model_id: modelId,
-        image_base64: payload.image_base64 || null,
-        images_base64: payload.images_base64 || null,
-      }),
-      signal: AbortSignal.timeout(15 * 60 * 1000),
-    });
-
-    const body = (await res.json().catch(() => ({}))) as {
-      detail?: unknown;
-      job_id?: string;
-      file_path?: string | null;
+    const remoteBody = {
+      prompt: payload.prompt,
+      format: payload.format,
+      style: payload.style,
+      job: payload.job || 'title',
+      model_id: modelId,
+      image_base64: payload.image_base64 || null,
+      images_base64: payload.images_base64 || null,
     };
-    if (!res.ok) {
-      const detail = body.detail != null ? String(body.detail).slice(0, 400) : `HTTP ${res.status}`;
-      throw new Error(detail);
-    }
-    return { job_id: body.job_id, file_path: body.file_path ?? null, model_id: modelId };
+    const routed = await computeRouter.runPipeline({
+      kind: 'image',
+      modelId,
+      remoteBody,
+      timeoutMs: 15 * 60 * 1000,
+      local: async (adaptedModelId) => {
+        const ready = await ensureSidecarReady();
+        if (!ready.ok) {
+          throw new Error(ready.error || 'Sidecar unavailable');
+        }
+        const usedModel = adaptedModelId || modelId;
+        const res = await net.fetch(`${SIDECAR_URL}/api/generate/image`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...remoteBody, model_id: usedModel }),
+          signal: AbortSignal.timeout(15 * 60 * 1000),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          detail?: unknown;
+          job_id?: string;
+          file_path?: string | null;
+        };
+        if (!res.ok) {
+          const detail = body.detail != null ? String(body.detail).slice(0, 400) : `HTTP ${res.status}`;
+          throw new Error(detail);
+        }
+        return { job_id: body.job_id, file_path: body.file_path ?? null, model_id: usedModel };
+      },
+    });
+    return {
+      job_id: routed.job_id,
+      file_path: routed.file_path ?? null,
+      model_id: routed.model_id || modelId,
+      compute: routed.compute ?? null,
+      compute_note: routed.compute_note ?? null,
+    };
   });
 
   ipcMain.handle('assemble-video', async (_, payload: {
@@ -2197,6 +2537,7 @@ function setupIpc() {
         status: typeof meta?.status === 'string' ? meta.status : null,
         provider_id: typeof meta?.provider_id === 'string' ? meta.provider_id : null,
         quality: Object.keys(quality).length ? quality : null,
+        compute: computeRouter.stampForFile(row.path),
       };
     });
   });
@@ -2445,7 +2786,50 @@ function setupIpc() {
     model_size?: string;
     thorough?: boolean;
   }) => {
-    return sidecarJson('/api/audio/transcribe', payload, transcribeSidecarTimeoutMs(payload));
+    if (transcribeAbort) {
+      transcribeAbort.abort();
+      transcribeAbort = null;
+    }
+    const controller = new AbortController();
+    transcribeAbort = controller;
+    try {
+      return await sidecarJson(
+        '/api/audio/transcribe',
+        payload,
+        transcribeSidecarTimeoutMs(payload),
+        controller.signal,
+      );
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error('CANCELLED');
+      }
+      throw error;
+    } finally {
+      if (transcribeAbort === controller) transcribeAbort = null;
+    }
+  });
+
+  ipcMain.handle('get-transcribe-progress', async () => {
+    const ready = await ensureSidecarReady();
+    if (!ready.ok) {
+      return { active: false, stage: 'idle', percent: 0, detail: '', elapsed_sec: 0, error: null };
+    }
+    const res = await net.fetch(`${SIDECAR_URL}/api/audio/transcribe/progress`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    return res.json();
+  });
+
+  ipcMain.handle('cancel-transcribe', async () => {
+    transcribeAbort?.abort();
+    const ready = await ensureSidecarReady();
+    if (ready.ok) {
+      await net.fetch(`${SIDECAR_URL}/api/audio/transcribe/cancel`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => undefined);
+    }
+    return { ok: true };
   });
 
   ipcMain.handle('ask-transcript', async (_, payload: {
@@ -2551,8 +2935,12 @@ function setupIpc() {
     prefer_ollama?: boolean;
     ollama_model?: string;
   }) => {
-    await prepareOllamaForScript(broadcast);
-    return sidecarJson('/api/script/generate', payload, 60 * 60 * 1000);
+    const ollamaModel = resolveJobModel('llm', payload.ollama_model || AUTO_MODEL_ID);
+    const nextPayload = { ...payload, ollama_model: ollamaModel };
+    return computeRouter.runLLM(async () => {
+      await prepareOllamaForScript(broadcast);
+      return sidecarJson('/api/script/generate', nextPayload, 60 * 60 * 1000);
+    }, nextPayload as unknown as Record<string, unknown>);
   });
 
   ipcMain.handle('fit-chapter-script', async (_, payload: {
@@ -3114,7 +3502,13 @@ function setupIpc() {
     language?: string;
     skip_prepare?: boolean;
     prepared_text?: string;
-  }) => sidecarJson('/api/audio/tts', payload, 10 * 60 * 1000));
+  }) => computeRouter.runPipeline({
+    kind: 'voice',
+    modelId: resolveJobModel('voice', AUTO_MODEL_ID),
+    remoteBody: payload as unknown as Record<string, unknown>,
+    timeoutMs: 10 * 60 * 1000,
+    local: async () => sidecarJson('/api/audio/tts', payload, 10 * 60 * 1000) as Promise<Record<string, unknown>>,
+  }));
 
   ipcMain.handle('synthesize-voice-batch', async (_, payload: {
     items: Array<{ text: string; index: number; prepared_text?: string }>;
@@ -3272,40 +3666,58 @@ function setupIpc() {
     mc_resolution?: number;
     remove_background?: boolean;
   }) => {
-    const sidecarReady = await ensureSidecarReady();
-    if (!sidecarReady.ok) {
-      throw new Error(sidecarReady.error || 'Sidecar unavailable');
-    }
-    const modelId = payload.model_id || resolveActive3dModelId() || 'tencent/Hunyuan3D-2mini';
-    const res = await net.fetch(`${SIDECAR_URL}/api/3d/mesh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        image_path: payload.image_path,
+    const modelId = resolveJobModel('3d', payload.model_id || resolveActive3dModelId() || AUTO_MODEL_ID);
+    const imageBase64 = fileToDataUrl(payload.image_path);
+    const routed = await computeRouter.runPipeline({
+      kind: '3d',
+      modelId,
+      timeoutMs: 40 * 60 * 1000,
+      remoteBody: {
+        image_path: '',
+        image_base64: imageBase64,
         model_id: modelId,
         output_format: payload.output_format ?? 'glb',
         mc_resolution: payload.mc_resolution ?? 256,
         remove_background: payload.remove_background ?? true,
-      }),
-      signal: AbortSignal.timeout(40 * 60 * 1000),
+      },
+      local: async (adaptedModelId) => {
+        const sidecarReady = await ensureSidecarReady();
+        if (!sidecarReady.ok) {
+          throw new Error(sidecarReady.error || 'Sidecar unavailable');
+        }
+        const usedModel = adaptedModelId || modelId;
+        const res = await net.fetch(`${SIDECAR_URL}/api/3d/mesh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image_path: payload.image_path,
+            model_id: usedModel,
+            output_format: payload.output_format ?? 'glb',
+            mc_resolution: payload.mc_resolution ?? 256,
+            remove_background: payload.remove_background ?? true,
+          }),
+          signal: AbortSignal.timeout(40 * 60 * 1000),
+        });
+        const raw = await res.text();
+        let body: {
+          detail?: unknown;
+          job_id?: string;
+          file_path?: string | null;
+          model_id?: string;
+          format?: string;
+        } = {};
+        try {
+          body = raw ? (JSON.parse(raw) as typeof body) : {};
+        } catch {
+          body = {};
+        }
+        if (!res.ok) {
+          throw new Error(formatSidecarDetail(body.detail, res.status, raw));
+        }
+        return body as Record<string, unknown>;
+      },
     });
-    const raw = await res.text();
-    let body: {
-      detail?: unknown;
-      job_id?: string;
-      file_path?: string | null;
-      model_id?: string;
-      format?: string;
-    } = {};
-    try {
-      body = raw ? (JSON.parse(raw) as typeof body) : {};
-    } catch {
-      body = {};
-    }
-    if (!res.ok) {
-      throw new Error(formatSidecarDetail(body.detail, res.status, raw));
-    }
-    return body;
+    return routed;
   });
 
   ipcMain.handle('open-path', async (_, filePath: string) => {
@@ -3824,7 +4236,10 @@ app.whenReady().then(() => {
   protocol.handle('asset', (request) => serveAssetFile(request));
 
   initDb();
+  hardwareDetector.scanLocal();
+  applyAutoModelsIfNeeded();
   setupIpc();
+  void cloudBilling.syncBalance().catch(() => { /* billing is optional until a key is saved */ });
 
   void bootSidecar();
 

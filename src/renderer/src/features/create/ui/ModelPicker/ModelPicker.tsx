@@ -11,6 +11,8 @@ import {
   type ModelSortKey,
   type VideoProviderSpec,
 } from '../../model/videoCapability';
+import { AUTO_MODEL_ID } from '@shared/model-auto-select';
+import { useHardwareAdvice } from '../../../studio/model/useHardwareAdvice';
 import styles from './ModelPicker.module.css';
 
 /* ─── Types ─────────────────────────────────────────────────────────── */
@@ -59,6 +61,20 @@ export function ModelPickerTrigger({ activeModelId, readyModelIds, onOpen }: Mod
   const { t } = useTranslation();
   const spec = VIDEO_PROVIDERS.find((p) => p.id === activeModelId);
   const isReady = readyModelIds.includes(activeModelId);
+  const hardwareAdvice = useHardwareAdvice();
+
+  if (activeModelId === AUTO_MODEL_ID) {
+    return (
+      <button type="button" className={styles.trigger} onClick={onOpen}>
+        <span className={styles.triggerIcon}>✨</span>
+        <span className={styles.triggerBody}>
+          <span className={styles.triggerName}>{t('compute.auto_model')}</span>
+          <span className={styles.triggerDetail}>{hardwareAdvice.autoHint('video')}</span>
+        </span>
+        <span className={styles.triggerChevron}>▾</span>
+      </button>
+    );
+  }
 
   if (!spec) {
     return (
@@ -100,12 +116,14 @@ export function ModelPickerModal({
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<ModelSortKey>('default');
   const listRef = useRef<HTMLDivElement>(null);
+  const hardwareAdvice = useHardwareAdvice();
 
   const filtered = useMemo(() => {
     let list = [...VIDEO_PROVIDERS];
     if (capabilityFilter) {
       list = list.filter((p) => p.capability === capabilityFilter);
     }
+    list = list.filter((p) => hardwareAdvice.compatible(p.id, 'video'));
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter(
@@ -116,7 +134,7 @@ export function ModelPickerModal({
       );
     }
     return sortProviders(list, sortKey);
-  }, [search, sortKey, capabilityFilter]);
+  }, [search, sortKey, capabilityFilter, hardwareAdvice]);
 
   const localModels = useMemo(() => filtered.filter((p) => p.runtime === 'local'), [filtered]);
   const cloudModels = useMemo(() => filtered.filter((p) => p.runtime === 'cloud'), [filtered]);
@@ -168,6 +186,19 @@ export function ModelPickerModal({
 
       {/* List */}
       <div className={styles.list} ref={listRef}>
+        <button
+          type="button"
+          className={styles.card}
+          data-selected={activeModelId === AUTO_MODEL_ID}
+          onClick={() => handleSelect(AUTO_MODEL_ID)}
+        >
+          <span className={styles.cardIcon}>✨</span>
+          <span className={styles.cardBody}>
+            <span className={styles.cardTitle}>Авто (Оптимально для текущего железа)</span>
+            <span className={styles.cardMeta}>{hardwareAdvice.autoHint('video')}</span>
+          </span>
+          <span className={styles.checkMark}>{activeModelId === AUTO_MODEL_ID ? '✓' : ''}</span>
+        </button>
         {filtered.length === 0 ? (
           <div className={styles.emptyState}>Нет подходящих моделей</div>
         ) : (
