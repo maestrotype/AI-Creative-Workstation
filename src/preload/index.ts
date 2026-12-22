@@ -19,6 +19,27 @@ const api = {
   getActiveVideoModel: () => ipcRenderer.invoke('get-active-video-model'),
   setActiveVideoModel: (modelId: string) => ipcRenderer.invoke('set-active-video-model', modelId),
   getEngineStatus: () => ipcRenderer.invoke('get-engine-status'),
+  getComputeState: () => ipcRenderer.invoke('compute-get-state'),
+  setComputeProfile: (id: string) => ipcRenderer.invoke('compute-set-profile', id),
+  updateComputeProfile: (payload: {
+    id: string;
+    endpoint?: string;
+    llmEndpoint?: string;
+    comfyEndpoint?: string;
+    hourlyRateUsd?: number;
+    apiKey?: string;
+    provider?: string;
+    billingKey?: string;
+  }) => ipcRenderer.invoke('compute-update-profile', payload),
+  pingComputeProfile: (id?: string) => ipcRenderer.invoke('compute-ping', id),
+  compareComputeGpus: (payload?: { kind?: string; modelId?: string }) =>
+    ipcRenderer.invoke('compute-compare', payload),
+  refreshHardware: () => ipcRenderer.invoke('hardware-refresh'),
+  downloadRecommendedPack: () => ipcRenderer.invoke('hardware-download-pack'),
+  verifyBillingAccount: (profileId?: string) => ipcRenderer.invoke('billing-verify', profileId),
+  syncBillingBalance: () => ipcRenderer.invoke('billing-sync'),
+  openExternalUrl: (url: string) => ipcRenderer.invoke('open-external-url', url),
+  billingProviderUrl: (provider: string) => ipcRenderer.invoke('billing-provider-url', provider),
   restartEngine: () => ipcRenderer.invoke('restart-engine') as Promise<{ ok: boolean; error?: string }>,
   getRuntimeStatus: () => ipcRenderer.invoke('get-runtime-status'),
   cancelRuntimeJob: () => ipcRenderer.invoke('cancel-runtime-job'),
@@ -39,6 +60,18 @@ const api = {
       seed?: number;
       segments?: { prompt: string; seconds: number }[];
     }) => ipcRenderer.invoke('generate-video', payload),
+  generateCharacterReplace: (payload: {
+    prompt: string;
+    video_path: string;
+    character_image_path: string;
+    resolution?: string;
+    sample_steps?: number;
+    seed?: number;
+    model_id?: string;
+    project_id?: string;
+    task_id?: string;
+  }) => ipcRenderer.invoke('generate-character-replace', payload),
+  getWanAnimateStatus: () => ipcRenderer.invoke('get-wan-animate-status'),
   faceSwap: (payload: { targetImage: string; sourceFace: string; selector?: string }) =>
     ipcRenderer.invoke('face-swap', payload),
   generateImage: (payload: {
@@ -342,6 +375,15 @@ const api = {
       full_text: string;
       warnings: string[];
     }>,
+  getTranscribeProgress: () => ipcRenderer.invoke('get-transcribe-progress') as Promise<{
+    active: boolean;
+    stage: string;
+    percent: number;
+    detail: string;
+    elapsed_sec: number;
+    error?: string | null;
+  }>,
+  cancelTranscribe: () => ipcRenderer.invoke('cancel-transcribe') as Promise<{ ok: boolean }>,
   askTranscript: (payload: {
     question?: string;
     mode?: 'summary' | 'overview' | 'points' | 'prompt';

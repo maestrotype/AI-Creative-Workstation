@@ -185,6 +185,13 @@
   text-overflow: ellipsis;
 }
 
+.autoHint {
+  margin-top: 4px;
+  color: #8b8d9a;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .cardChevron {
   color: #797b8a;
   font-size: 13px;

@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 
 import { formatBytes } from '../../../shared/lib/formatBytes';
 import { dismissNotice, type AppNotice } from '../../../shared/lib/notice';
+import { ComputeSwitcher } from './ComputeSwitcher';
 import styles from './EngineMonitor.module.css';
 
 type RuntimeStatus = Awaited<ReturnType<NonNullable<Window['api']>['getRuntimeStatus']>>;
@@ -134,7 +135,16 @@ export function EngineMonitor(): ReactNode {
     </div>
   ) : null;
 
-  if (!status) return dialog;
+  if (!status) {
+    return (
+      <>
+        {dialog}
+        <div className={styles.dock}>
+          <ComputeSwitcher />
+        </div>
+      </>
+    );
+  }
 
   const ramUsed = status.ram_used ?? Math.max(0, status.ram_total - ramAvailable);
   const usedPct = status.ram_total > 0 ? Math.round((ramUsed / status.ram_total) * 100) : 0;
@@ -208,6 +218,8 @@ export function EngineMonitor(): ReactNode {
     <>
       {dialog}
       <div className={styles.dock}>
+      <ComputeSwitcher />
+      <div className={styles.engineCol}>
       <button
         type="button"
         className={styles.chip}
@@ -327,6 +339,7 @@ export function EngineMonitor(): ReactNode {
           )}
         </div>
       ) : null}
+      </div>
       </div>
     </>
   );

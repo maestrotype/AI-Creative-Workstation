@@ -542,7 +542,8 @@ def _get_pipeline(model_id: str, force: bool = False):
         # SDXL bf16: keep VAE in bf16 so latent dtype matches.
         if dtype == torch.float32 and getattr(pipe, "vae", None) is not None:
             pipe.vae = pipe.vae.to(torch.float32)
-        pipe = pipe.to("mps")
+        target = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+        pipe = pipe.to(target)
 
     # Tiny SD's NSFW checker false-positives and replaces the image with black.
     if getattr(pipe, "safety_checker", None) is not None:

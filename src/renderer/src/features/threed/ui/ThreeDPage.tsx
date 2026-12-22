@@ -10,6 +10,9 @@ import { filePathFromAssetUrl, useWorkspaceBridgeStore } from '../../studio/stor
 import ui from '../../video/ui/VideoPage.module.css';
 import { MeshProgress, type MeshProgressState } from './MeshProgress';
 import { MeshPreview } from './MeshPreview';
+import { formatComputeBadge } from '@shared/compute-providers.config';
+import { AUTO_MODEL_ID } from '@shared/model-auto-select';
+import { useHardwareAdvice } from '../../studio/model/useHardwareAdvice';
 import styles from './ThreeDPage.module.css';
 
 const TRIPOSR_ID = 'stabilityai/TripoSR';
@@ -33,8 +36,10 @@ export function ThreeDPage(): ReactNode {
   const [busy, setBusy] = useState<BusyKind>('idle');
   const [error, setError] = useState<string | null>(null);
   const [outputPath, setOutputPath] = useState<string | null>(null);
+  const [computeBadge, setComputeBadge] = useState<string | null>(null);
   const [savedTo, setSavedTo] = useState<string | null>(null);
-  const [meshEngineId, setMeshEngineId] = useState<string>('');
+  const [meshEngineId, setMeshEngineId] = useState<string>(AUTO_MODEL_ID);
+  const hardwareAdvice = useHardwareAdvice();
   const [ready3dIds, setReady3dIds] = useState<string[]>([]);
   const [engineReady, setEngineReady] = useState<boolean | null>(null);
   const [weightsLocal, setWeightsLocal] = useState(false);
@@ -64,22 +69,25 @@ export function ThreeDPage(): ReactNode {
           models.some((m: { id: string; status: string }) => m.id === id && m.status === 'ready'),
         );
         setReady3dIds(readyIds);
-        const preferred = active3d && readyIds.includes(active3d)
-          ? active3d
-          : hunyuanInstalled
-            ? HUNYUAN_MINI_ID
-            : TRIPOSR_ID;
+        const preferred = !active3d || active3d === AUTO_MODEL_ID
+          ? AUTO_MODEL_ID
+          : readyIds.includes(active3d)
+            ? active3d
+            : AUTO_MODEL_ID;
         setMeshEngineId(preferred);
-        if (preferred === HUNYUAN_MINI_ID) {
+        const resolved = preferred === AUTO_MODEL_ID
+          ? (hardwareAdvice.state?.advice?.['3d']?.modelId || (hunyuanInstalled ? HUNYUAN_MINI_ID : TRIPOSR_ID))
+          : preferred;
+        if (resolved === HUNYUAN_MINI_ID) {
           setEngineReady(Boolean(status.hunyuan_ready));
           setEngineDetail(status.hunyuan_detail ?? null);
           setWeightsLocal(Boolean(status.hunyuan_weights_local));
-          setModelInstalled(hunyuanInstalled);
+          setModelInstalled(hunyuanInstalled || preferred === AUTO_MODEL_ID);
         } else {
           setEngineReady(!status.detail);
           setEngineDetail(status.detail ?? null);
           setWeightsLocal(Boolean(status.weights_local));
-          setModelInstalled(tripoInstalled);
+          setModelInstalled(tripoInstalled || preferred === AUTO_MODEL_ID);
         }
         setHasImageEngine(models.some((m: { type: string; status: string }) => m.type === 'image' && m.status === 'ready'));
       } catch {
@@ -134,7 +142,7 @@ export function ThreeDPage(): ReactNode {
 
   const runMesh = async (imagePath: string) => {
     const active = await window.api.getActive3dModel();
-    const modelId = meshEngineId || (active && ready3dIds.includes(active) ? active : '') || HUNYUAN_MINI_ID;
+    const modelId = meshEngineId || (active && (active === AUTO_MODEL_ID || ready3dIds.includes(active)) ? active : '') || AUTO_MODEL_ID;
     setMeshEngineId(modelId);
     const result = await window.api.generateMesh({
       image_path: imagePath,
@@ -146,6 +154,16 @@ export function ThreeDPage(): ReactNode {
     if (result.file_path) {
       setOutputPath(result.file_path);
       setMeshEngineId(result.model_id || modelId);
+      setComputeBadge(result.compute
+        ? formatComputeBadge({
+          profileId: 'local',
+          profileName: result.compute.shortName,
+          shortName: result.compute.shortName,
+          durationSec: result.compute.durationSec,
+          costUsd: result.compute.costUsd,
+          precisionMode: 'fp16',
+        })
+        : null);
     }
   };
 
@@ -271,23 +289,32 @@ export function ThreeDPage(): ReactNode {
         ))}
       </div>
       <p className={ui.lead}>{t(`threed.mode_hint_${mode}`)}</p>
-      {ready3dIds.length > 0 ? (
-        <div className={ui.pills}>
-          {ready3dIds.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className={ui.pill}
-              data-on={meshEngineId === id}
-              disabled={busy !== 'idle'}
-              onClick={() => { void handlePickEngine(id); }}
-            >
-              {id === HUNYUAN_MINI_ID ? 'Hunyuan3D 2 mini' : 'TripoSR'}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {meshEngineId ? (
+      <div className={ui.pills}>
+        <button
+          type="button"
+          className={ui.pill}
+          data-on={meshEngineId === AUTO_MODEL_ID}
+          disabled={busy !== 'idle'}
+          onClick={() => { void handlePickEngine(AUTO_MODEL_ID); }}
+        >
+          {t('compute.auto_model')}
+        </button>
+        {ready3dIds.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={ui.pill}
+            data-on={meshEngineId === id}
+            disabled={busy !== 'idle'}
+            onClick={() => { void handlePickEngine(id); }}
+          >
+            {id === HUNYUAN_MINI_ID ? 'Hunyuan3D 2 mini' : 'TripoSR'}
+          </button>
+        ))}
+      </div>
+      {meshEngineId === AUTO_MODEL_ID ? (
+        <p className={ui.lead}>{hardwareAdvice.autoHint('3d')}</p>
+      ) : meshEngineId ? (
         <p className={ui.lead}>{t('threed.engine_now', { engine: meshEngineId === HUNYUAN_MINI_ID ? 'Hunyuan3D 2 mini' : 'TripoSR' })}</p>
       ) : null}
 
@@ -419,6 +446,7 @@ export function ThreeDPage(): ReactNode {
               {t('threed.result_engine', { engine: meshEngineId === HUNYUAN_MINI_ID ? 'Hunyuan3D 2 mini' : 'TripoSR' })}
             </p>
             <p className={ui.output}>{t('threed.draft_note')}</p>
+            {computeBadge ? <p className={ui.output}>{computeBadge}</p> : null}
             <div className={styles.previewActions}>
               <button type="button" className={ui.primary} onClick={() => { void handleSaveAs(); }}>
                 {t('threed.save_as')}

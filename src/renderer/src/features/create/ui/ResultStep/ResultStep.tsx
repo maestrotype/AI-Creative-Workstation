@@ -9,6 +9,7 @@ import { attachGeneratedToFilm } from '../../../projects/model/attachToFilm';
 import { startProjectFromVideo } from '../../../projects/model/startVoiceover';
 import { isJobLikeId } from '../../model/resultStill';
 import { mediaMime, toAssetUrl } from '../../../video/model/directorMedia';
+import { formatComputeBadge } from '@shared/compute-providers.config';
 import { DownloadIcon, ImageIcon, RefreshIcon, TrashIcon } from '../../../../shared/ui/icons';
 import styles from './ResultStep.module.css';
 import { cx } from '../../../../shared/lib/cx';
@@ -94,6 +95,8 @@ export function ResultStep(): ReactNode {
   const prompt = useCreateStore((s) => s.prompt);
   const spokenLine = useCreateStore((s) => s.spokenLine);
   const referenceImages = useCreateStore((s) => s.referenceImages);
+  const sourceVideoPath = useCreateStore((s) => s.sourceVideoPath);
+  const characterImagePath = useCreateStore((s) => s.characterImagePath);
   const tryVariation = useCreateStore((s) => s.tryVariation);
   const startOver = useCreateStore((s) => s.startOver);
   const makeClipFromResult = useCreateStore((s) => s.makeClipFromResult);
@@ -122,8 +125,9 @@ export function ResultStep(): ReactNode {
   // Never treat job id (vid_…) as a missing prompt — that hid real prompts on every AI clip.
   const displayPrompt = (result.prompt || prompt || '').trim();
   const promptMissing = !displayPrompt || isJobLikeId(displayPrompt);
+  const isReplace = result.capability === 'CHARACTER_REPLACEMENT';
   const isSvd = result.capability === 'IMAGE_ANIMATION' || result.promptConsumed === false;
-  const isAiVideo = result.capability === 'IMAGE_TO_VIDEO' || result.promptConsumed === true;
+  const isAiVideo = !isReplace && (result.capability === 'IMAGE_TO_VIDEO' || result.promptConsumed === true);
 
   const sendToVideo = async () => {
     const path = filePathFromAssetUrl(result.thumbnailUrl);
@@ -242,7 +246,11 @@ export function ResultStep(): ReactNode {
       <p className={styles.jobTag}>
         {t(
           isVideoResult
-            ? (result.capability === 'IMAGE_ANIMATION' ? 'create.medium_animate' : 'create.medium_video')
+            ? (result.capability === 'IMAGE_ANIMATION'
+              ? 'create.medium_animate'
+              : result.capability === 'CHARACTER_REPLACEMENT'
+                ? 'create.medium_replace'
+                : 'create.medium_video')
             : `create.job_${job}`,
         )}
       </p>
@@ -278,15 +286,30 @@ export function ResultStep(): ReactNode {
       {result.spokenLine ? (
         <p className={styles.prompt}>{`«${result.spokenLine}»`}</p>
       ) : null}
+      {result.compute ? (
+        <p className={styles.hint}>
+          {formatComputeBadge({
+            profileId: result.compute.profileId as 'local',
+            profileName: result.compute.profileName || result.compute.shortName,
+            shortName: result.compute.shortName,
+            durationSec: result.compute.durationSec,
+            costUsd: result.compute.costUsd,
+            precisionMode: 'fp16',
+          })}
+        </p>
+      ) : null}
       {isVideoResult ? (
         <>
           <p className={styles.hint}>
-            {isSvd
-              ? t('create.clip_animation_hint')
-              : isAiVideo
-                ? t('create.clip_ai_hint')
-                : t('create.clip_library_hint')}
+            {isReplace
+              ? t('create.replace_clip_hint')
+              : isSvd
+                ? t('create.clip_animation_hint')
+                : isAiVideo
+                  ? t('create.clip_ai_hint')
+                  : t('create.clip_library_hint')}
           </p>
+          {isReplace ? null : (
           <p className={styles.quality}>
             {t('create.quality_ok', {
               provider: result.providerId
@@ -298,11 +321,35 @@ export function ResultStep(): ReactNode {
                 : t('create.quality_motion_good'),
             })}
           </p>
+          )}
           {result.quality?.identity_warning ? (
             <p className={styles.warn}>{t('create.quality_identity')}</p>
           ) : null}
           {result.quality?.low_motion || result.videoStatus === 'low_motion' ? (
             <p className={styles.warn}>{t('create.quality_low_motion')}</p>
+          ) : null}
+          {isReplace ? (
+            <>
+              <p className={styles.hint}>
+                {t('create.replace_result_meta', {
+                  backend: result.quality?.backend || 'cuda',
+                  resolution: result.quality?.resolution || '—',
+                  source: result.quality?.source_duration_sec ?? '—',
+                  duration: result.quality?.duration_sec ?? '—',
+                })}
+              </p>
+              <p className={styles.hint}>{t('create.replace_benchmark_unavailable')}</p>
+              {(sourceVideoPath || characterImagePath) ? (
+                <div className={styles.replaceSources}>
+                  {sourceVideoPath ? (
+                    <video src={toAssetUrl(sourceVideoPath)} controls playsInline preload="metadata" />
+                  ) : null}
+                  {characterImagePath ? (
+                    <img src={toAssetUrl(characterImagePath)} alt={t('create.replace_character_image')} />
+                  ) : null}
+                </div>
+              ) : null}
+            </>
           ) : null}
           {result.quality?.prompt_intent ? (
             <p className={styles.hint}>{t(`create.intent_${result.quality.prompt_intent}`)}</p>
@@ -320,7 +367,7 @@ export function ResultStep(): ReactNode {
             <p className={styles.hint}>{result.postWarnings.join(' · ')}</p>
           ) : null}
           <p className={styles.hint}>{t('create.preview_click')}</p>
-          {(result.quality?.duration_sec ?? 0) > 0 && (result.quality?.duration_sec ?? 0) < 4 ? (
+          {!isReplace && (result.quality?.duration_sec ?? 0) > 0 && (result.quality?.duration_sec ?? 0) < 4 ? (
             <p className={styles.hint}>{t('create.clip_short_local')}</p>
           ) : null}
           {filmStatus ? (

@@ -241,6 +241,36 @@
   color: var(--color-error);
 }
 
+.pullStatus {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 32rem;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.pullStatus strong {
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+}
+
+.pullTrack {
+  height: 0.35rem;
+  overflow: hidden;
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-full);
+}
+
+.pullFill {
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: inherit;
+  transition: width 0.4s ease;
+}
+
 .desk {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.85fr);

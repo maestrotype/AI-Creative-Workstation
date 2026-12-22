@@ -24,6 +24,126 @@ interface Window {
     getActiveVideoModel: () => Promise<string | null>;
     setActiveVideoModel: (modelId: string) => Promise<boolean>;
     getEngineStatus: () => Promise<{ status: string; detail: string }>;
+    getComputeState: () => Promise<{
+      activeProfileId: string;
+      profiles: Array<{
+        id: string;
+        name: string;
+        shortName: string;
+        endpoint: string;
+        llmEndpoint: string;
+        comfyEndpoint: string;
+        vramLimitGb: number;
+        hourlyRateUsd: number;
+        precisionMode: string;
+        local: boolean;
+        apiKeySet: boolean;
+      }>;
+      sessionCostUsd: number;
+      monthCostUsd: number;
+      monthKey: string;
+      connection: {
+        profileId: string;
+        ok: boolean;
+        sidecar: boolean;
+        comfy: boolean;
+        llm: boolean;
+        detail: string;
+        gpuName?: string;
+        vramGb?: number;
+        cudaVersion?: string;
+      } | null;
+      hardware?: {
+        platform: string;
+        hardwareClass: string;
+        gpuName: string;
+        vramGb: number;
+        ramGb: number;
+        cudaVersion?: string;
+        label: string;
+        source: string;
+        profileId: string;
+      };
+      advice?: Record<string, {
+        kind: string;
+        modelId: string;
+        displayName: string;
+        format: string;
+        hint: string;
+        cloudRecommended?: boolean;
+      }>;
+      billing?: {
+        account: {
+          provider: string | null;
+          status: string;
+          email?: string;
+          accountId?: string;
+          balanceUsd: number;
+          syncedAt: number | null;
+          detail: string;
+        };
+        billingKeySet: boolean;
+        sessionSpendUsd: number;
+        todaySpendUsd: number;
+        lifetimeSpendUsd: number;
+        forecasts: Array<{
+          profileId: string;
+          shortName: string;
+          remainingMinutes: number;
+          estimatedVideos: number;
+        }>;
+        forecastText: string;
+        ledger: Array<{
+          timestamp: number;
+          provider: string;
+          gpuModel: string;
+          taskType: string;
+          durationSec: number;
+          costUsd: number;
+          balanceAfterUsd: number | null;
+        }>;
+      };
+    }>;
+    setComputeProfile: (id: string) => Promise<Awaited<ReturnType<NonNullable<Window['api']>['getComputeState']>>>;
+    updateComputeProfile: (payload: {
+      id: string;
+      endpoint?: string;
+      llmEndpoint?: string;
+      comfyEndpoint?: string;
+      hourlyRateUsd?: number;
+      apiKey?: string;
+      provider?: string;
+      billingKey?: string;
+    }) => Promise<Awaited<ReturnType<NonNullable<Window['api']>['getComputeState']>>>;
+    pingComputeProfile: (id?: string) => Promise<{
+      profileId: string;
+      ok: boolean;
+      sidecar: boolean;
+      comfy: boolean;
+      llm: boolean;
+      detail: string;
+      gpuName?: string;
+      vramGb?: number;
+      cudaVersion?: string;
+    }>;
+    refreshHardware: () => Promise<Awaited<ReturnType<NonNullable<Window['api']>['getComputeState']>>>;
+    downloadRecommendedPack: () => Promise<{ ok: boolean; models: string[] }>;
+    verifyBillingAccount: (profileId?: string) => Promise<Awaited<ReturnType<NonNullable<Window['api']>['getComputeState']>>>;
+    syncBillingBalance: () => Promise<Awaited<ReturnType<NonNullable<Window['api']>['getComputeState']>>>;
+    openExternalUrl: (url: string) => Promise<boolean>;
+    billingProviderUrl: (provider: string) => Promise<string | null>;
+    compareComputeGpus: (payload?: { kind?: string; modelId?: string }) => Promise<Array<{
+      profileId: string;
+      shortName: string;
+      vramLimitGb: number;
+      hourlyRateUsd: number;
+      fits: boolean;
+      needsQuant: boolean;
+      estimatedVramGb: number;
+      estimatedSec: number;
+      estimatedCostUsd: number;
+      note: string;
+    }>>;
     restartEngine: () => Promise<{ ok: boolean; error?: string }>;
     getRuntimeStatus: () => Promise<{
       job: {
@@ -81,6 +201,15 @@ interface Window {
       voice_applied?: boolean;
       lip_sync_mode?: 'neural_local' | 'mux_only' | null;
       postgen_warnings?: string[];
+      compute?: {
+        profileId: string;
+        profileName: string;
+        shortName: string;
+        durationSec: number;
+        costUsd: number;
+        precisionMode: string;
+      } | null;
+      compute_note?: string | null;
       quality?: {
         duration_sec?: number;
         fps?: number;
@@ -93,7 +222,63 @@ interface Window {
         prompt_wan?: string;
         prompt_intent?: string;
         prompt_english?: string;
+        source_duration_sec?: number;
+        width?: number;
+        height?: number;
+        resolution?: string;
+        backend?: string;
+        model_id?: string;
+        elapsed_sec?: number;
+        quality_benchmark?: string;
       } | null;
+    }>;
+    generateCharacterReplace: (payload: {
+      prompt: string;
+      video_path: string;
+      character_image_path: string;
+      resolution?: string;
+      sample_steps?: number;
+      seed?: number;
+      model_id?: string;
+      project_id?: string;
+      task_id?: string;
+    }) => Promise<{
+      job_id: string;
+      file_path: string | null;
+      model_id: string;
+      status?: string;
+      capability?: string;
+      provider_id?: string;
+      prompt_consumed?: boolean;
+      backend?: string;
+      quality?: {
+        duration_sec?: number;
+        source_duration_sec?: number;
+        fps?: number;
+        frame_count?: number;
+        width?: number;
+        height?: number;
+        resolution?: string;
+        backend?: string;
+        model_id?: string;
+        elapsed_sec?: number;
+        quality_benchmark?: string;
+      } | null;
+    }>;
+    getWanAnimateStatus: () => Promise<{
+      ready_to_run?: boolean;
+      installed?: boolean;
+      statuses?: string[];
+      compatibility_reasons?: string[];
+      backend?: string | null;
+      required_backend?: string;
+      resolutions?: string[];
+      quality_benchmark?: string;
+      disk_bytes?: number;
+      required_vram_bytes?: number;
+      recommended_vram_bytes?: number;
+      required_system_ram_bytes?: number;
+      capabilities?: string[];
     }>;
     generateImage: (payload: {
       prompt: string;
@@ -103,7 +288,18 @@ interface Window {
       model_id?: string;
       image_base64?: string;
       images_base64?: string[];
-    }) => Promise<{ job_id: string; file_path: string | null; model_id: string }>;
+    }) => Promise<{
+      job_id: string;
+      file_path: string | null;
+      model_id: string;
+      compute?: {
+        profileId: string;
+        shortName: string;
+        durationSec: number;
+        costUsd: number;
+      } | null;
+      compute_note?: string | null;
+    }>;
     faceSwap?: (payload: { targetImage: string; sourceFace: string; selector?: string }) => Promise<{
       success: boolean;
       output_path: string;
@@ -329,6 +525,14 @@ interface Window {
       status?: string | null;
       provider_id?: string | null;
       quality?: Record<string, unknown> | null;
+      compute?: {
+        profileId: string;
+        profileName: string;
+        shortName: string;
+        durationSec: number;
+        costUsd: number;
+        precisionMode: string;
+      } | null;
     }>>;
     deleteGeneratedStill: (sourcePath: string) => Promise<boolean>;
     pickVideo: () => Promise<string | null>;
@@ -686,6 +890,15 @@ interface Window {
       full_text: string;
       warnings: string[];
     }>;
+    getTranscribeProgress: () => Promise<{
+      active: boolean;
+      stage: string;
+      percent: number;
+      detail: string;
+      elapsed_sec: number;
+      error?: string | null;
+    }>;
+    cancelTranscribe: () => Promise<{ ok: boolean }>;
     askTranscript: (payload: {
       question?: string;
       mode?: 'summary' | 'overview' | 'points' | 'prompt';
@@ -888,6 +1101,11 @@ interface Window {
       file_path: string | null;
       model_id: string;
       format: string;
+      compute?: {
+        shortName: string;
+        durationSec: number;
+        costUsd: number;
+      } | null;
     }>;
     saveMeshAs: (sourcePath: string) => Promise<string | null>;
     readMeshFile: (sourcePath: string) => Promise<ArrayBuffer>;

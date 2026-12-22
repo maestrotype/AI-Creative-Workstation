@@ -16,6 +16,7 @@ import type { Asset, GenerationResult } from '../../../core/types';
 import {
   runGeneration,
   runVideoGeneration,
+  runCharacterReplace,
   GenerationError,
   type CreateJob,
   type GenerationFormat,
@@ -25,7 +26,6 @@ import {
 import type { ReferenceImage } from '../../../shared/ui/IntentInput/IntentInput';
 import { filePathFromAssetUrl } from '../../studio/store/workspaceBridgeStore';
 import { toAssetUrl } from '../../video/model/directorMedia';
-import { modeForMedium } from '../model/videoCapability';
 import { resolveVideoSpeech } from '../model/spokenLine';
 import {
   isJobLikeId,
@@ -38,7 +38,7 @@ import {
 /* ─── Types ─────────────────────────────────────────────────────────── */
 
 export type CreateStep = 'intent' | 'generating' | 'result' | 'error';
-export type CreateMedium = 'image' | 'video' | 'animate';
+export type CreateMedium = 'image' | 'video' | 'animate' | 'replace';
 /** How a video shot is started. Text needs no still; the other two use a reference. */
 export type VideoShotMode = 'reference' | 'image' | 'text';
 
@@ -64,6 +64,12 @@ interface CreateState {
   /** Empty means the saved voice sample. A path is the recording for this clip. */
   voiceSamplePath: string;
   videoShotMode: VideoShotMode;
+  sourceVideoPath: string;
+  characterImagePath: string;
+  replaceResolution: string;
+  replaceSteps: number;
+  replaceSeed: string;
+  sourceDurationSec: number | null;
   setPrompt: (prompt: string) => void;
   setMedium: (medium: CreateMedium) => void;
   setJob: (job: CreateJob) => void;
@@ -74,6 +80,12 @@ interface CreateState {
   setSpokenLine: (line: string) => void;
   setVoiceSamplePath: (path: string) => void;
   setVideoShotMode: (mode: VideoShotMode) => void;
+  setSourceVideoPath: (path: string) => void;
+  setCharacterImagePath: (path: string) => void;
+  setReplaceResolution: (value: string) => void;
+  setReplaceSteps: (value: number) => void;
+  setReplaceSeed: (value: string) => void;
+  setSourceDurationSec: (value: number | null) => void;
 
   /* ── Generating step ─────────────────────────────────────────── */
   generationProgress: GenerationProgress | null;
@@ -112,7 +124,7 @@ interface CreateState {
 
 const INITIAL: Pick<
   CreateState,
-  'step' | 'prompt' | 'medium' | 'job' | 'format' | 'style' | 'referenceImages' | 'videoDurationSec' | 'spokenLine' | 'voiceSamplePath' | 'videoShotMode' | 'generationProgress' | 'cancel' | 'result' | 'error' | 'clipStillPath'
+  'step' | 'prompt' | 'medium' | 'job' | 'format' | 'style' | 'referenceImages' | 'videoDurationSec' | 'spokenLine' | 'voiceSamplePath' | 'videoShotMode' | 'sourceVideoPath' | 'characterImagePath' | 'replaceResolution' | 'replaceSteps' | 'replaceSeed' | 'sourceDurationSec' | 'generationProgress' | 'cancel' | 'result' | 'error' | 'clipStillPath'
 > = {
   step: 'intent',
   prompt: '',
@@ -125,6 +137,12 @@ const INITIAL: Pick<
   spokenLine: '',
   voiceSamplePath: '',
   videoShotMode: 'reference',
+  sourceVideoPath: '',
+  characterImagePath: '',
+  replaceResolution: '832x480',
+  replaceSteps: 20,
+  replaceSeed: '42',
+  sourceDurationSec: null,
   generationProgress: null,
   cancel: null,
   result: null,
@@ -156,14 +174,69 @@ export const useCreateStore = create<CreateState>()((set, get) => ({
   setSpokenLine: (spokenLine) => set({ spokenLine }),
   setVoiceSamplePath: (voiceSamplePath) => set({ voiceSamplePath }),
   setVideoShotMode: (videoShotMode) => set({ videoShotMode }),
+  setSourceVideoPath: (sourceVideoPath) => set({ sourceVideoPath }),
+  setCharacterImagePath: (characterImagePath) => set({ characterImagePath }),
+  setReplaceResolution: (replaceResolution) => set({ replaceResolution }),
+  setReplaceSteps: (replaceSteps) => set({ replaceSteps }),
+  setReplaceSeed: (replaceSeed) => set({ replaceSeed }),
+  setSourceDurationSec: (sourceDurationSec) => set({ sourceDurationSec }),
 
   /* ── Generation ─────────────────────────────────────────────── */
   startGeneration: (stillPath, modelId) => {
     const state = get();
-    const { format, style, job, medium, referenceImages, onResultReady, videoDurationSec, spokenLine, voiceSamplePath, videoShotMode } = state;
+    const { format, style, job, medium, referenceImages, onResultReady, videoDurationSec, spokenLine, voiceSamplePath, videoShotMode, sourceVideoPath, characterImagePath, replaceResolution, replaceSteps, replaceSeed } = state;
+    if (medium === 'replace') {
+      if (!sourceVideoPath || !characterImagePath) {
+        set({
+          step: 'error',
+          error: { message: 'VIDEO_REQUIRED', kind: 'need_still' },
+          generationProgress: null,
+          cancel: null,
+        });
+        return;
+      }
+      const epochReplace = get().generationEpoch;
+      const stillReplace = () => get().generationEpoch === epochReplace;
+      set({ step: 'generating', generationProgress: null, cancel: null, result: null, error: null });
+      const seedNum = Number.parseInt(replaceSeed, 10);
+      const { promise, cancel } = runCharacterReplace(
+        {
+          prompt: state.prompt.trim(),
+          videoPath: sourceVideoPath,
+          characterImagePath,
+          resolution: replaceResolution,
+          sampleSteps: replaceSteps,
+          seed: Number.isFinite(seedNum) ? seedNum : 42,
+          modelId: 'Wan-AI/Wan2.2-Animate-14B',
+        },
+        (generationProgress) => { if (stillReplace()) set({ generationProgress }); },
+      );
+      set({ cancel });
+      promise.then((result) => {
+        if (!stillReplace()) return;
+        set({ step: 'result', result, generationProgress: null, cancel: null });
+        onResultReady?.(result);
+      }).catch((err: unknown) => {
+        if (!stillReplace()) return;
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          set({ step: 'intent', generationProgress: null, cancel: null });
+        } else {
+          const mapped: GenerationErrorState =
+            err instanceof GenerationError
+              ? { message: err.message, kind: err.kind }
+              : { message: String(err), kind: 'generation_failed' };
+          set({ step: 'error', error: mapped, generationProgress: null, cancel: null });
+        }
+      });
+      return;
+    }
     const videoMode = videoShotMode === 'text' && medium === 'video'
-      ? 't2v'
-      : modeForMedium(medium);
+      ? 't2v' as const
+      : medium === 'video'
+        ? 'ai_video' as const
+        : medium === 'animate'
+          ? 'image_animation' as const
+          : null;
     let prompt = state.prompt.trim();
     let line = spokenLine.trim();
     if (medium === 'video' || medium === 'animate') {

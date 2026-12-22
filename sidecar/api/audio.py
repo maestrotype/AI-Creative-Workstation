@@ -1771,28 +1771,107 @@ class TranscribeAudioRequest(BaseModel):
 
 _WHISPER_SIZES = {"tiny", "base", "small", "medium", "large-v3"}
 
+_transcribe_lock = threading.Lock()
+_transcribe_job: Dict[str, Any] = {
+    "active": False,
+    "stage": "idle",
+    "percent": 0,
+    "detail": "",
+    "started_at": 0.0,
+    "error": None,
+}
+
+
+def _set_transcribe_job(**patch: Any) -> None:
+    _transcribe_job.update(patch)
+
+
+def get_transcribe_progress() -> Dict[str, Any]:
+    elapsed = 0.0
+    started = float(_transcribe_job.get("started_at") or 0)
+    if started:
+        elapsed = max(0.0, time.time() - started)
+    return {
+        "active": bool(_transcribe_job.get("active")),
+        "stage": _transcribe_job.get("stage") or "idle",
+        "percent": int(_transcribe_job.get("percent") or 0),
+        "detail": _transcribe_job.get("detail") or "",
+        "elapsed_sec": round(elapsed, 1),
+        "error": _transcribe_job.get("error"),
+    }
+
+
+@router.get("/audio/transcribe/progress")
+def transcribe_progress_route():
+    return get_transcribe_progress()
+
+
+@router.post("/audio/transcribe/cancel")
+def transcribe_cancel_route():
+    from transcribe import request_transcribe_cancel
+
+    request_transcribe_cancel()
+    _set_transcribe_job(stage="cancel", detail="Stopping…", error=None)
+    return {"ok": True}
+
 
 @router.post("/audio/transcribe")
 def transcribe_audio_route(body: TranscribeAudioRequest):
     """Turn a voice message or audio file into text. Does not change the TTS voice sample."""
-    from transcribe import transcribe_media
-
-    lang = (body.language or "").strip()
-    if lang in ("", "auto", "unknown"):
-        lang = None
-    size = body.model_size if body.model_size in _WHISPER_SIZES else "small"
-    result = transcribe_media(
-        os.path.expanduser(body.path.strip()),
-        language=lang,
-        model_size=size,
-        thorough=body.thorough,
+    from transcribe import (
+        TranscriptionCancelled,
+        clear_transcribe_cancel,
+        transcribe_media,
     )
-    warnings = result.get("warnings") or []
-    if "FILE_NOT_FOUND" in warnings:
-        raise HTTPException(status_code=404, detail="Audio file not found")
-    if "WHISPER_NOT_INSTALLED" in warnings:
-        raise HTTPException(status_code=503, detail="WHISPER_NOT_INSTALLED")
-    if any(str(item).startswith("WHISPER_LOAD_FAILED") for item in warnings):
-        raise HTTPException(status_code=503, detail=str(warnings[0]))
-    return result
+
+    if not _transcribe_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Транскрипция уже идёт")
+
+    clear_transcribe_cancel()
+    _set_transcribe_job(
+        active=True,
+        stage="start",
+        percent=2,
+        detail="Starting…",
+        started_at=time.time(),
+        error=None,
+    )
+
+    def on_progress(stage: str, percent: int, detail: str) -> None:
+        _set_transcribe_job(stage=stage, percent=percent, detail=detail)
+
+    try:
+        lang = (body.language or "").strip()
+        if lang in ("", "auto", "unknown"):
+            lang = None
+        size = body.model_size if body.model_size in _WHISPER_SIZES else "small"
+        result = transcribe_media(
+            os.path.expanduser(body.path.strip()),
+            language=lang,
+            model_size=size,
+            thorough=body.thorough,
+            on_progress=on_progress,
+        )
+        warnings = result.get("warnings") or []
+        if "FILE_NOT_FOUND" in warnings:
+            raise HTTPException(status_code=404, detail="Audio file not found")
+        if "WHISPER_NOT_INSTALLED" in warnings:
+            raise HTTPException(status_code=503, detail="WHISPER_NOT_INSTALLED")
+        if any(str(item).startswith("WHISPER_LOAD_FAILED") for item in warnings):
+            raise HTTPException(status_code=503, detail=str(warnings[0]))
+        _set_transcribe_job(stage="done", percent=100, detail="Ready")
+        return result
+    except TranscriptionCancelled:
+        _set_transcribe_job(stage="cancelled", percent=0, detail="Cancelled", error="CANCELLED")
+        raise HTTPException(status_code=409, detail="CANCELLED")
+    except HTTPException as exc:
+        _set_transcribe_job(error=str(exc.detail), stage="error")
+        raise
+    except Exception as exc:  # noqa: BLE001
+        _set_transcribe_job(error=str(exc)[:300], stage="error")
+        raise
+    finally:
+        _set_transcribe_job(active=False)
+        _transcribe_lock.release()
+        clear_transcribe_cancel()
 

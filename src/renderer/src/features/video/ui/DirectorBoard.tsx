@@ -601,11 +601,13 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
-  const [scriptModel, setScriptModel] = useState('qwen2.5:14b');
+  const [scriptModel, setScriptModel] = useState('auto');
   useEffect(() => {
     void window.api?.getOllamaEngineStatus?.().then((status) => {
       const model = (status?.model || '').trim();
-      if (/^qwen2\.5:(7b|14b|32b)$/i.test(model)) setScriptModel(model);
+      if (/^qwen2\.5:(7b|14b|32b)$/i.test(model)) {
+        setScriptModel((current) => (current === 'auto' ? current : model));
+      }
     }).catch(() => undefined);
   }, []);
   const [voiceoverApplyBusy, setVoiceoverApplyBusy] = useState(false);

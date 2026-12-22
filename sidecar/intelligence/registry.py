@@ -16,6 +16,9 @@ TASKS = (
     "image_to_video",
     "text_to_video",
     "image_animation",
+    "video_to_video",
+    "character_replacement",
+    "character_animation",
     "speech_to_text",
     "text_to_speech",
     "voice_cloning",
@@ -28,10 +31,27 @@ TASKS = (
 
 # Curated prior. Not a measured quality score.
 _WAN = "Anes1032/Wan2.2-TI2V-5B-mlx-q8"
+_ANIMATE = "Wan-AI/Wan2.2-Animate-14B"
 
 
 def _sidecar_root() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def _animate_weights_ready() -> bool:
+    try:
+        from wan_animate import weights_ready
+        return weights_ready()
+    except Exception:
+        return False
+
+
+def _animate_runtime_probe() -> dict[str, Any]:
+    try:
+        from wan_animate import runtime_ready
+        return runtime_ready()
+    except Exception as err:  # noqa: BLE001
+        return {"ready": False, "installed": False, "detail": str(err)[:200]}
 
 
 def default_probes() -> dict[str, Any]:
@@ -50,6 +70,8 @@ def default_probes() -> dict[str, Any]:
         "wan_weights": all((wan_dir / name).is_file() for name in (
             "model.safetensors", "t5_encoder.safetensors", "vae.safetensors", "config.json",
         )),
+        "animate_weights": _animate_weights_ready(),
+        "animate_runtime": _animate_runtime_probe(),
         "xtts_python": (root / ".venv-tts" / "bin" / "python").is_file() or (root / ".venv-tts" / "bin" / "python3").is_file(),
         "speaker_wav": speaker.is_file() and speaker.stat().st_size > 44,
         "ampixa_python": (root / ".venv-lipsync" / "bin" / "python3").is_file(),
@@ -104,6 +126,40 @@ def catalog() -> list[dict[str, Any]]:
             ],
         ),
         _entry(
+            id=_ANIMATE,
+            name="Wan 2.2 Animate 14B",
+            version="2.2",
+            task="character_replacement",
+            architecture="wan2.2-animate",
+            parameter_count="14B",
+            quantization="bf16",
+            required_bytes=24 * gib,
+            recommended_bytes=48 * gib,
+            backends=["cuda"],
+            resolution="832x480",
+            frame_counts=[77],
+            max_duration_sec=None,
+            license="Apache-2.0",
+            quality_prior=4,
+            capabilities=["video_to_video", "character_replacement", "character_animation"],
+            weight_format="safetensors",
+            weight_variant="official-bf16",
+            source="https://huggingface.co/Wan-AI/Wan2.2-Animate-14B",
+            dependencies=[
+                "CUDA",
+                "PyTorch CUDA",
+                "flash_attn",
+                "official Wan-Video/Wan2.2 runtime",
+                "YOLOv10 + ViTPose + SAM2 process_checkpoint",
+            ],
+            limitations=[
+                "Official attention asserts CUDA. Apple MLX/Metal/MPS is not a supported backend.",
+                "Replacement preprocessing is single-person only.",
+                "77 frames is one generation window. Longer driving videos are processed in overlapping windows.",
+                "Quality benchmark unavailable until a measured run is stored.",
+            ],
+        ),
+        _entry(
             id="xtts-v2",
             name="XTTS voice clone",
             task="voice_cloning",
@@ -148,6 +204,8 @@ def _installed(entry: dict[str, Any], probes: dict[str, Any]) -> bool:
     model_id = entry["id"]
     if model_id == _WAN:
         return bool(probes.get("wan_weights"))
+    if model_id == _ANIMATE:
+        return bool(probes.get("animate_weights"))
     if model_id == "xtts-v2":
         return bool(probes.get("xtts_python") and probes.get("speaker_wav"))
     if model_id == "ruaccent":
@@ -170,6 +228,22 @@ def evaluate(
 
     rows = []
     for entry in catalog():
+        if entry["id"] == _ANIMATE:
+            from wan_animate import evaluate_compatibility
+
+            report = evaluate_compatibility(profile, runtime, probes=probes)
+            rows.append({
+                **entry,
+                "installed": report["installed"],
+                "loaded_in_memory": False,
+                "compatibility": report["compatibility"],
+                "compatibility_reasons": report["compatibility_reasons"],
+                "statuses": report["statuses"],
+                "ready_to_run": report["ready_to_run"],
+                "path": report.get("path"),
+                "quality_benchmark": "unavailable",
+            })
+            continue
         reasons: list[str] = []
         need = entry.get("backends") or []
         backend_ok = all(bool((backends.get(name) or {}).get("available")) for name in need)

@@ -12,6 +12,17 @@ function ipcMessage(err: unknown): string {
   return raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim();
 }
 
+async function resolveDownloadDir(): Promise<string> {
+  if (window.api?.youtubeDownloadDir) {
+    const result = await window.api.youtubeDownloadDir();
+    if (result.dir) return result.dir;
+  }
+  // Preload may still be old after a hot reload — show the same default the main process uses.
+  const status = await window.api?.getCanvasRootStatus?.();
+  if (status?.documents) return `${status.documents.replace(/\/$/, '')}/YouTube`;
+  throw new Error('YOUTUBE_API_MISSING');
+}
+
 export function YoutubeGrab(): ReactNode {
   const { t } = useTranslation();
   const [search] = useSearchParams();
@@ -28,23 +39,33 @@ export function YoutubeGrab(): ReactNode {
   }, [preset]);
 
   useEffect(() => {
-    if (!window.api?.youtubeDownloadDir) return;
-    void window.api.youtubeDownloadDir().then((result) => {
-      setDir(result.dir);
-    }).catch((err: unknown) => {
-      setError(ipcMessage(err));
-    });
-  }, []);
+    let cancelled = false;
+    void resolveDownloadDir()
+      .then((next) => {
+        if (!cancelled) setDir(next);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = ipcMessage(err);
+        setError(/YOUTUBE_API_MISSING/i.test(msg) ? t('assets.youtube_restart') : msg);
+      });
+    return () => { cancelled = true; };
+  }, [t]);
 
   const fail = (err: unknown) => {
     const msg = ipcMessage(err);
     if (/YT_DLP_MISSING/i.test(msg)) setError(t('assets.youtube_missing'));
     else if (/FFMPEG_MISSING/i.test(msg)) setError(t('assets.youtube_ffmpeg'));
-    else setError(msg);
+    else if (/No handler registered|YOUTUBE_API_MISSING|download-youtube/i.test(msg)) {
+      setError(t('assets.youtube_restart'));
+    } else setError(msg);
   };
 
   const changeDir = async () => {
-    if (!window.api?.pickYoutubeDownloadDir) return;
+    if (!window.api?.pickYoutubeDownloadDir) {
+      setError(t('assets.youtube_restart'));
+      return;
+    }
     setError(null);
     try {
       const result = await window.api.pickYoutubeDownloadDir();
@@ -61,7 +82,11 @@ export function YoutubeGrab(): ReactNode {
 
   const download = async () => {
     const page = url.trim();
-    if (!page || !window.api?.downloadYoutube) return;
+    if (!page) return;
+    if (!window.api?.downloadYoutube) {
+      setError(t('assets.youtube_restart'));
+      return;
+    }
     setBusy(true);
     setError(null);
     setSaved(null);
@@ -77,6 +102,7 @@ export function YoutubeGrab(): ReactNode {
   };
 
   const fileName = saved ? saved.path.split(/[/\\]/).pop() || saved.title : '';
+  const canDownload = Boolean(url.trim()) && !busy;
 
   return (
     <section className={styles.grab} aria-label={t('assets.youtube_title')}>
@@ -113,7 +139,7 @@ export function YoutubeGrab(): ReactNode {
             </button>
           ))}
         </div>
-        <button type="submit" className={styles.grabGo} disabled={busy || !url.trim() || !dir}>
+        <button type="submit" className={styles.grabGo} disabled={!canDownload}>
           {busy
             ? t(kind === 'audio' ? 'assets.youtube_busy_audio' : 'assets.youtube_busy_video')
             : t('assets.youtube_go')}

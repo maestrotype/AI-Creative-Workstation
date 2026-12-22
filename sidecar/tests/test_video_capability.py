@@ -71,6 +71,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(vc.normalize_model_id(WAN), WAN)
         self.assertEqual(vc.normalize_model_id("wan3.0-video"), WAN3)
         self.assertEqual(vc.normalize_model_id(WAN3), WAN3)
+        self.assertEqual(vc.normalize_model_id("Wan-AI/Wan2.2-Animate-14B"), "Wan-AI/Wan2.2-Animate-14B")
 
     def test_wan3_is_cloud_prompt_i2v(self):
         spec = vc.spec_for(WAN3)

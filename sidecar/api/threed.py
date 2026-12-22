@@ -4,9 +4,11 @@ TripoSR image-to-mesh inference for the ACW sidecar.
 from __future__ import annotations
 
 import asyncio
+import base64
 import gc
 import os
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -429,7 +431,8 @@ def _infer_mesh(image, output_format: str, mc_resolution: int, photo_size: tuple
 
 
 class MeshRequest(BaseModel):
-    image_path: str
+    image_path: str = ""
+    image_base64: Optional[str] = None
     model_id: str
     output_format: str = "glb"
     mc_resolution: int = 256
@@ -512,12 +515,21 @@ async def generate_mesh(request: MeshRequest):
     _set_progress("queued", 3)
     cancel_idle_release()
     async with _generation_lock:
+        tmp_path = None
         try:
-            if not os.path.isfile(request.image_path):
-                raise FileNotFoundError(f"Image not found: {request.image_path}")
+            image_path = request.image_path
+            if request.image_base64:
+                raw = request.image_base64.split(",", 1)[1] if "," in request.image_base64 else request.image_base64
+                handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+                handle.write(base64.b64decode(raw))
+                handle.close()
+                tmp_path = handle.name
+                image_path = tmp_path
+            if not image_path or not os.path.isfile(image_path):
+                raise FileNotFoundError(f"Image not found: {image_path}")
             await run_on_gpu(_unload_image_pipelines)
             image, photo_size = await asyncio.to_thread(
-                _preprocess_cpu, request.image_path, request.remove_background
+                _preprocess_cpu, image_path, request.remove_background
             )
             if use_hunyuan:
                 file_path = await run_on_gpu(
@@ -566,6 +578,12 @@ async def generate_mesh(request: MeshRequest):
             msg = _exc_message(exc)
             _set_progress("error", 0, msg[:200])
             raise HTTPException(status_code=500, detail=msg) from exc
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     return {
         "job_id": os.path.splitext(os.path.basename(file_path))[0],

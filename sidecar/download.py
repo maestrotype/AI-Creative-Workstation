@@ -40,6 +40,18 @@ REPO_ALLOW_PREFIXES = {
     "tencent/Hunyuan3D-2mini": "hunyuan3d-dit-v2-mini-turbo/",
 }
 
+# Official Animate preprocess needs YOLO/ViTPose ONNX and SAM2. The default
+# ignore list drops every *.onnx file, which would make replacement impossible.
+ANIMATE_REPO = "Wan-AI/Wan2.2-Animate-14B"
+ANIMATE_IGNORE_PATTERNS = [
+    "flax_model*",
+    "tf_model*",
+    "*.msgpack",
+    "rust_model.ot",
+    "openvino*",
+    "*openvino*",
+]
+
 
 def _friendly_error(exc: Exception) -> str:
     """Map common huggingface_hub exceptions to actionable messages."""
@@ -79,9 +91,15 @@ def _total_repo_size(repo_id: str, ignore_patterns) -> int:
         return 0
 
 
+def _ignore_for(repo_id: str):
+    if repo_id == ANIMATE_REPO:
+        return ANIMATE_IGNORE_PATTERNS
+    return ALL_IGNORE_PATTERNS
+
+
 def _report_progress(repo_id: str, target_dir: str, stop_event: threading.Event) -> None:
     """Print PROGRESS:<percent>:<downloaded_bytes>:<total_bytes> every 2s until stopped."""
-    total = _total_repo_size(repo_id, ALL_IGNORE_PATTERNS)
+    total = _total_repo_size(repo_id, _ignore_for(repo_id))
     print(f"PROGRESS:0:0:{total}", flush=True)
     if not total:
         return
@@ -125,7 +143,7 @@ def download_model(repo_id: str):
             repo_id=repo_id,
             local_dir=target_dir,
             token=token,
-            ignore_patterns=ALL_IGNORE_PATTERNS,
+            ignore_patterns=_ignore_for(repo_id),
             **extra,
         )
         print(f"DONE:{target_dir}", flush=True)

@@ -69,6 +69,16 @@ export const CATALOG_ENGINES: CatalogEngine[] = [
     noteKey: 'studio.note_wan22_ti2v',
   },
   {
+    id: 'Wan-AI/Wan2.2-Animate-14B',
+    name: 'Wan 2.2 Animate 14B',
+    type: 'video',
+    gated: false,
+    size: '~72 GB',
+    downloadable: true,
+    tier: 'optional',
+    noteKey: 'studio.note_wan22_animate',
+  },
+  {
     id: 'runwayml/gen4.5',
     name: 'Runway Gen-4.5',
     type: 'video',

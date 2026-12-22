@@ -5,12 +5,36 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from typing import Any, Callable, Dict, List, Optional
 
 ProgressFn = Optional[Callable[[str, int, str], None]]
 
 # Narration checks transcribe every synthesized line; loading Whisper per line costs seconds each.
 _WHISPER_MODELS: Dict[str, Any] = {}
+_cancel_lock = threading.Lock()
+_cancel_requested = False
+
+
+class TranscriptionCancelled(Exception):
+    """Raised when the user stops a running Whisper pass."""
+
+
+def request_transcribe_cancel() -> None:
+    global _cancel_requested
+    with _cancel_lock:
+        _cancel_requested = True
+
+
+def clear_transcribe_cancel() -> None:
+    global _cancel_requested
+    with _cancel_lock:
+        _cancel_requested = False
+
+
+def transcribe_cancel_requested() -> bool:
+    with _cancel_lock:
+        return _cancel_requested
 
 
 def _ffmpeg_bin() -> str:
@@ -148,10 +172,15 @@ def transcribe_video(
         }
         if not thorough:
             transcribe_kwargs["vad_parameters"] = {"min_silence_duration_ms": 700}
+        if transcribe_cancel_requested():
+            raise TranscriptionCancelled()
+
         segments_iter, info = model.transcribe(wav_path, **transcribe_kwargs)
 
         segments: List[Dict[str, Any]] = []
         for seg in segments_iter:
+            if transcribe_cancel_requested():
+                raise TranscriptionCancelled()
             segments.append({
                 "start": round(float(seg.start), 3),
                 "end": round(float(seg.end), 3),
@@ -160,6 +189,9 @@ def transcribe_video(
             if on_progress and segments:
                 pct = min(92, 55 + len(segments))
                 on_progress("transcribe", pct, f"Transcribing… {len(segments)} segments")
+
+        if transcribe_cancel_requested():
+            raise TranscriptionCancelled()
 
         detected = getattr(info, "language", None) or language or "unknown"
         full_text = " ".join(s["text"] for s in segments if s["text"]).strip()

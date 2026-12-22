@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { Asset, AssetKind } from '../../../../core/types';
 import { formatRelativeTime } from '../../../../core/utils/time';
+import { formatComputeBadge } from '@shared/compute-providers.config';
 import type { IconProps } from '../../../../shared/ui/icons';
 import { DownloadIcon, FolderIcon, FilmIcon, ImageIcon, TrashIcon, UserIcon } from '../../../../shared/ui/icons';
 import styles from './AssetCard.module.css';
@@ -75,6 +76,16 @@ export function AssetCard({
   const playClip = asset.kind === 'video' || isVideoThumb(asset.thumbnailUrl);
   const provider = providerLabel(asset.providerId);
   const duration = durationLabel(asset);
+  const computeBadge = asset.compute
+    ? formatComputeBadge({
+      profileId: asset.compute.profileId as 'local',
+      profileName: asset.compute.profileName || asset.compute.shortName,
+      shortName: asset.compute.shortName,
+      durationSec: asset.compute.durationSec,
+      costUsd: asset.compute.costUsd,
+      precisionMode: (asset.compute.precisionMode as 'fp16') || 'fp16',
+    })
+    : null;
   const titleText = (asset.prompt || asset.name || '').trim();
 
   const media = (
@@ -173,6 +184,12 @@ export function AssetCard({
           <time dateTime={asset.updatedAt}>
             {formatRelativeTime(asset.updatedAt)}
           </time>
+          {computeBadge ? (
+            <>
+              <span className={styles.separator} aria-hidden="true">·</span>
+              <span className={styles.kindLabel}>{computeBadge}</span>
+            </>
+          ) : null}
         </p>
         {onUse ? (
           <button

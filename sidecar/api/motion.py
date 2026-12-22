@@ -69,9 +69,14 @@ def _is_wan3(model_id: str) -> bool:
     return "wan3" in key or "wan-3" in key or "alibaba/wan3" in key
 
 
+def _is_animate(model_id: str) -> bool:
+    key = (model_id or "").lower()
+    return "animate" in key and "wan" in key
+
+
 def _is_wan(model_id: str) -> bool:
     key = (model_id or "").lower()
-    return "wan" in key and not _is_ti2v(model_id) and not _is_wan3(model_id)
+    return "wan" in key and not _is_ti2v(model_id) and not _is_wan3(model_id) and not _is_animate(model_id)
 
 
 def _is_svd(model_id: str) -> bool:
@@ -1073,6 +1078,14 @@ def _clip_payload(*, job_id: str, path: str, spec: dict, quality: dict, status: 
 async def generate_video(request: VideoGenRequest):
     job_id = f"vid_{uuid.uuid4().hex[:12]}"
     mode = resolve_mode(request.mode, prompt=request.prompt, model_id=request.model_id)
+    if mode == "character_replacement" or _is_animate(request.model_id):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "VIDEO_CAPABILITY_UNSUPPORTED: Character replacement uses /api/generate/character-replace. "
+                "Wan 2.2 TI2V-5B cannot replace a character in a source video."
+            ),
+        )
     try:
         spec = assert_mode_allowed(mode, request.model_id)
     except RuntimeError as err:

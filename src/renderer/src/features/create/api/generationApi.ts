@@ -32,6 +32,17 @@ export interface GenerationOptions {
   readonly imageDataUrls?: string[];
 }
 
+export interface CharacterReplaceOptions {
+  readonly prompt: string;
+  readonly videoPath: string;
+  readonly characterImagePath: string;
+  readonly resolution?: string;
+  readonly sampleSteps?: number;
+  readonly seed?: number;
+  readonly modelId?: string;
+  readonly projectId?: string;
+}
+
 export interface VideoGenerationOptions {
   readonly prompt: string;
   readonly spokenLine?: string;
@@ -143,6 +154,7 @@ export function runGeneration(
         thumbnailUrl: assetUrl,
         createdAt: new Date().toISOString(),
         kind: 'image',
+        compute: data.compute ?? null,
       };
     } catch (err) {
       if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) {
@@ -200,7 +212,7 @@ function mapGenerationError(err: unknown, cancelled: boolean): never {
   if (/sidecar|did not become ready|unavailable/i.test(msg)) {
     throw new GenerationError(msg, 'sidecar_unavailable');
   }
-  if (/MPS_OOM|placeholder storage|not been allocated on MPS|Invalid buffer size|out of memory/i.test(msg)) {
+  if (/MPS_OOM|placeholder storage|not been allocated on MPS|Invalid buffer size|out of memory|WAN_ANIMATE_MEMORY/i.test(msg)) {
     throw new GenerationError(msg, 'gpu_memory');
   }
   throw new GenerationError(msg, 'generation_failed');
@@ -273,6 +285,7 @@ export function runVideoGeneration(
         videoStatus: data.status,
         promptConsumed: data.prompt_consumed,
         quality: data.quality ?? undefined,
+        compute: data.compute ?? null,
       };
     } catch (err) {
       mapGenerationError(err, cancelled);
@@ -283,6 +296,88 @@ export function runVideoGeneration(
 
   const cancel = () => {
     cancelled = true;
+  };
+
+  return { promise, cancel };
+}
+
+export function runCharacterReplace(
+  options: CharacterReplaceOptions,
+  onProgress: (progress: GenerationProgress) => void,
+): { promise: Promise<GenerationResult>; cancel: () => void } {
+  let cancelled = false;
+  const startedAt = Date.now();
+
+  const poll = window.setInterval(() => {
+    if (cancelled) return;
+    void window.api?.getRuntimeStatus?.().then((status) => {
+      if (cancelled) return;
+      const percent = Math.max(0, Math.min(99, status.job?.percent ?? 0));
+      onProgress({
+        progress: percent / 100,
+        message: status.job?.detail || 'Wan 2.2 Animate',
+        estimatedSecondsLeft: 0,
+        elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+      });
+    }).catch(() => undefined);
+  }, 800);
+
+  const promise = (async (): Promise<GenerationResult> => {
+    try {
+      onProgress({
+        progress: 0.02,
+        message: 'Checking Wan 2.2 Animate…',
+        estimatedSecondsLeft: 0,
+        elapsedSeconds: 0,
+      });
+      if (!window.api?.generateCharacterReplace) {
+        throw new GenerationError(
+          'Local AI engine is not available in this window.',
+          'sidecar_unavailable',
+        );
+      }
+      const data = await window.api.generateCharacterReplace({
+        prompt: options.prompt,
+        video_path: options.videoPath,
+        character_image_path: options.characterImagePath,
+        resolution: options.resolution ?? '832x480',
+        sample_steps: options.sampleSteps ?? 20,
+        seed: options.seed,
+        model_id: options.modelId,
+        project_id: options.projectId,
+      });
+      if (cancelled) throw new DOMException('Generation cancelled', 'AbortError');
+      onProgress({
+        progress: 1,
+        message: 'Done!',
+        estimatedSecondsLeft: 0,
+        elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+      });
+      const assetUrl = data.file_path
+        ? `${toAssetUrl(data.file_path)}?v=${encodeURIComponent(data.job_id)}`
+        : null;
+      return {
+        id: data.job_id,
+        prompt: options.prompt,
+        thumbnailUrl: assetUrl,
+        createdAt: new Date().toISOString(),
+        kind: 'video',
+        capability: data.capability,
+        providerId: data.provider_id,
+        videoStatus: data.status,
+        promptConsumed: data.prompt_consumed,
+        quality: data.quality ?? undefined,
+      };
+    } catch (err) {
+      mapGenerationError(err, cancelled);
+    } finally {
+      window.clearInterval(poll);
+    }
+  })();
+
+  const cancel = () => {
+    cancelled = true;
+    void window.api?.cancelRuntimeJob?.();
   };
 
   return { promise, cancel };
