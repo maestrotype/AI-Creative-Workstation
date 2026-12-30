@@ -1,3 +1,4 @@
+import { projectDisplayName } from '../../../../../shared/ui-language';
 /**
  * Home feature — recent projects, generated stills, and job prompts.
  */
@@ -24,7 +25,7 @@ export async function fetchRecentProjects(limit = 3): Promise<Asset[]> {
   const list = await window.api.listProjects();
   return list.slice(0, limit).map((item) => ({
     id: item.id,
-    name: item.name,
+    name: projectDisplayName(item.name),
     kind: 'project' as const,
     thumbnailUrl: item.coverPath
       ? toAssetUrl(item.coverPath)

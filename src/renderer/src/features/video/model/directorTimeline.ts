@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 export type BinKind = 'video' | 'image' | 'audio';
 
 export type TrackId = `v${number}` | `a${number}` | `t${number}`;
@@ -854,7 +855,7 @@ function rebuildContinuousTake(
       startSec: round2(first.startSec + offset),
       durationSec: round2(Math.max(0.4, scene.end - scene.start)),
       sourceInSec: round2(first.sourceInSec + offset),
-      label: scene.title?.trim() || 'Глава',
+      label: scene.title?.trim() || tr('Глава', 'Chapter'),
       autoLength: false,
     };
   });
@@ -910,7 +911,7 @@ export function detachAudioFromClip(
       ...bin,
       id: audioBinId,
       kind: 'audio',
-      name: `${bin.name.replace(/\.[^.]+$/, '')} (Аудио)`,
+      name: tr(`${bin.name.replace(/\.[^.]+$/, '')} (Аудио)`, `${bin.name.replace(/\.[^.]+$/, '')} (Audio)`),
     };
     nextBins = [...bins, newBin];
   }
@@ -923,7 +924,7 @@ export function detachAudioFromClip(
     startSec: target.startSec,
     durationSec: target.durationSec,
     sourceInSec: target.sourceInSec,
-    label: `${target.label.replace(/\.[^.]+$/, '')} (Аудио)`,
+    label: tr(`${target.label.replace(/\.[^.]+$/, '')} (Аудио)`, `${target.label.replace(/\.[^.]+$/, '')} (Audio)`),
     autoLength: target.autoLength,
   };
 

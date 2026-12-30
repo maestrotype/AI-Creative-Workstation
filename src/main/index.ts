@@ -1,3 +1,4 @@
+import { UI_LANGUAGE_KEY, setUiLanguage, tr } from '../shared/ui-language';
 import { app, shell, BrowserWindow, ipcMain, protocol, net, dialog, desktopCapturer, session } from 'electron';
 import { basename, dirname, extname, join, resolve, sep } from 'path';
 import { pathToFileURL } from 'url';
@@ -707,6 +708,9 @@ function listReadyModels(kind: 'image' | 'video' | '3d' = 'image'): { id: string
   if (hasSeedanceKey() && !rows.some((m) => m.id === SEEDANCE_MODEL_ID)) {
     extra.push({ id: SEEDANCE_MODEL_ID, name: 'Seedance 2.5' });
   }
+  if (hasWan3Key() && !rows.some((m) => m.id === WAN3_MODEL_ID)) {
+    extra.push({ id: WAN3_MODEL_ID, name: 'Wan 3.0' });
+  }
   if (hasLumaKey() && !rows.some((m) => m.id === LUMA_MODEL_ID)) {
     extra.push({ id: LUMA_MODEL_ID, name: 'Luma Dream Machine' });
   }
@@ -862,13 +866,21 @@ function resolveVideoModelForMode(mode: string): string | null {
     const wan = ready.find((m) => /wan/i.test(m.id) && !/ti2v|anes1032|wan3|alibaba\/wan3/i.test(m.id));
     return wan?.id ?? null;
   }
-  // Prompt-driven product video: local TI2V first, then H3 / Runway. SVD is animation.
+  // Prompt-driven product video: local TI2V first, then cloud keys, then H3 / Runway. SVD is animation.
   if (hasLocalTi2v()) return TI2V_MODEL_ID;
   if (stored) {
     if (stored === RUNWAY_MODEL_ID && hasRunwayKey()) return stored;
+    if (stored === KLING_MODEL_ID && hasKlingKey()) return stored;
+    if (stored === SEEDANCE_MODEL_ID && hasSeedanceKey()) return stored;
+    if (stored === WAN3_MODEL_ID && hasWan3Key()) return stored;
+    if (stored === LUMA_MODEL_ID && hasLumaKey()) return stored;
     if (stored === H3_MODEL_ID && (ready.some((m) => m.id === H3_MODEL_ID) || hasH3Endpoint())) return stored;
-    if (ready.some((m) => m.id === stored) && /runway|minimax|h3/i.test(stored)) return stored;
+    if (ready.some((m) => m.id === stored) && /runway|kling|seedance|wan3|luma|dream|minimax|h3/i.test(stored)) return stored;
   }
+  if (hasSeedanceKey()) return SEEDANCE_MODEL_ID;
+  if (hasKlingKey()) return KLING_MODEL_ID;
+  if (hasWan3Key()) return WAN3_MODEL_ID;
+  if (hasLumaKey()) return LUMA_MODEL_ID;
   if (ready.some((m) => m.id === H3_MODEL_ID) || hasH3Endpoint()) return H3_MODEL_ID;
   if (hasRunwayKey()) return RUNWAY_MODEL_ID;
   return null;
@@ -1184,19 +1196,19 @@ function readYoutubeImport(dir: string, id: string): { path: string; title: stri
 function explainYoutubeError(detail: string): string {
   const text = detail.replace(/\s+/g, ' ');
   if (/legal complaint|not available on this country/i.test(text)) {
-    return 'Этот ролик в вашей стране недоступен: на него жалоба. Скачать его нельзя.';
+    return tr('Этот ролик в вашей стране недоступен: на него жалоба. Скачать его нельзя.', 'This video is unavailable in your country because of a legal complaint and cannot be downloaded.');
   }
   if (/private video/i.test(text)) {
-    return 'Ролик закрытый. YouTube его не отдаёт.';
+    return tr('Ролик закрытый. YouTube его не отдаёт.', 'This video is private. YouTube will not provide it.');
   }
   if (/been removed|has been terminated|video unavailable/i.test(text) && /copyright|terminated/i.test(text)) {
-    return 'Ролик снят. Скачать нечего.';
+    return tr('Ролик снят. Скачать нечего.', 'This video was removed. There is nothing to download.');
   }
   if (/sign in to confirm your age|age-restricted|confirm you.?re not a bot/i.test(text)) {
-    return 'YouTube просит вход или подтверждение возраста. Такой ролик отсюда не берётся.';
+    return tr('YouTube просит вход или подтверждение возраста. Такой ролик отсюда не берётся.', 'YouTube requires sign-in or age confirmation. This video cannot be downloaded here.');
   }
   if (/video unavailable/i.test(text)) {
-    return 'YouTube не отдал этот ролик. Он закрыт, удалён или недоступен в вашей стране.';
+    return tr('YouTube не отдал этот ролик. Он закрыт, удалён или недоступен в вашей стране.', 'YouTube did not provide this video. It is private, removed, or unavailable in your country.');
   }
   const line = (text.split('ERROR:').pop() || text).trim();
   return line.replace(/^\[youtube\]\s+\S+:\s*/, '').slice(0, 240);
@@ -1224,7 +1236,7 @@ function runYtDlp(bin: string, args: string[], timeoutMs = 15 * 60 * 1000): Prom
     let err = '';
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      reject(new Error('Загрузка с YouTube заняла слишком много времени'));
+      reject(new Error(tr('Загрузка с YouTube заняла слишком много времени', 'The YouTube download took too long')));
     }, timeoutMs);
     child.stdout.on('data', (chunk) => { out += String(chunk); });
     child.stderr.on('data', (chunk) => { err += String(chunk); });
@@ -2292,8 +2304,8 @@ function setupIpc() {
   ipcMain.handle('pick-canvas-folder', async () => {
     const status = canvasRootStatus();
     const picked = await dialog.showOpenDialog({
-      title: 'Выберите папку Canvas',
-      message: 'Обычно это Documents/Canvas — там лежат Projects, Models и Generated.',
+      title: tr('Выберите папку Canvas', 'Choose the Canvas folder'),
+      message: tr('Обычно это Documents/Canvas — там лежат Projects, Models и Generated.', 'Usually Documents/Canvas, which holds Projects, Models and Generated.'),
       defaultPath: status.documents,
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -2327,7 +2339,7 @@ function setupIpc() {
         : preset === 'marketplace'
           ? ECOMMERCE_TEMPLATE_ID
           : null;
-    return createProject(payload.name || 'Новый фильм', format, preset, templateId);
+    return createProject(payload.name || tr('Новый фильм', 'New Project'), format, preset, templateId);
   });
 
   ipcMain.handle('list-film-templates', async () => listFilmTemplates());
@@ -2513,9 +2525,12 @@ function setupIpc() {
     };
     pushIf(generated, (name) => /\.(png|jpe?g|webp)$/i.test(name));
     pushIf(videoDir, (name) => /\.(mp4|mov|m4v|webm|mkv)$/i.test(name));
+    const youtubeDirPath = currentYoutubeDownloadDir();
+    pushIf(youtubeDirPath, (name) => /\.(mp4|mov|m4v|webm|mkv)$/i.test(name));
     const listed = rows.sort((a, b) => b.mtime - a.mtime).slice(0, 80);
     return listed.map((row) => {
       const video = /\.(mp4|mov|m4v|webm|mkv)$/i.test(row.path);
+      if (video) rememberPickedMedia(row.path);
       const meta = readClipSidecar(row.path);
       const quality = meta?.quality && typeof meta.quality === 'object'
         ? { ...(meta.quality as Record<string, unknown>) }
@@ -2526,7 +2541,9 @@ function setupIpc() {
       }
       return {
         ...row,
-        poster: video ? ensureClipPoster(row.path) : null,
+        poster: video
+          ? (isInsideDir(row.path, youtubeDirPath) ? null : ensureClipPoster(row.path))
+          : null,
         prompt: typeof meta?.prompt === 'string' ? meta.prompt : null,
         spoken_line: typeof meta?.spoken_line === 'string' ? meta.spoken_line : null,
         voice_applied: typeof meta?.voice_applied === 'boolean' ? meta.voice_applied : false,
@@ -2549,16 +2566,18 @@ function setupIpc() {
     }
     const generated = resolve(join(homedir(), 'Documents/Canvas/Generated'));
     const videoDir = resolve(join(generated, 'Video'));
+    const youtubeDirPath = resolve(currentYoutubeDownloadDir());
     const parent = resolve(dirname(resolved));
     const still = parent === generated && /\.(png|jpe?g|webp)$/i.test(resolved);
     const clip = parent === videoDir && /\.(mp4|mov|m4v|webm|mkv)$/i.test(resolved);
-    if (!still && !clip) {
+    const youtubeClip = parent === youtubeDirPath && /\.(mp4|mov|m4v|webm|mkv)$/i.test(resolved);
+    if (!still && !clip && !youtubeClip) {
       throw new Error('Only generated stills and clips can be deleted');
     }
     unlinkSync(resolved);
-    if (still || clip) {
+    if (still || clip || youtubeClip) {
       for (const extra of [
-        ...(clip
+        ...((clip || youtubeClip)
           ? [clipPosterPath(resolved), resolved.replace(/\.[^.]+$/i, '.poster.jpg')]
           : []),
         clipSidecarPath(resolved),
@@ -2587,7 +2606,7 @@ function setupIpc() {
 
   ipcMain.handle('import-youtube', async (_, rawUrl: string) => {
     const id = youtubeVideoId(String(rawUrl || ''));
-    if (!id) throw new Error('Нужна ссылка на ролик YouTube');
+    if (!id) throw new Error(tr('Нужна ссылка на ролик YouTube', 'A YouTube video link is required'));
     const dir = youtubeDir();
     mkdirSync(dir, { recursive: true });
     const cached = readYoutubeImport(dir, id);
@@ -2624,7 +2643,7 @@ function setupIpc() {
     }
     if (!filePath || !existsSync(filePath)) {
       const fallback = join(dir, `${id}.m4a`);
-      if (!existsSync(fallback)) throw new Error('Не удалось сохранить звук ролика');
+      if (!existsSync(fallback)) throw new Error(tr('Не удалось сохранить звук ролика', 'Could not save the video audio'));
       filePath = fallback;
     }
     const saved = {
@@ -2647,10 +2666,10 @@ function setupIpc() {
     const current = currentYoutubeDownloadDir();
     mkdirSync(current, { recursive: true });
     const picked = await dialog.showOpenDialog({
-      title: 'Папка для YouTube',
-      message: 'MP3 и видео сохраняются сюда. В этом окне можно создать новую папку.',
+      title: tr('Папка для YouTube', 'YouTube folder'),
+      message: tr('MP3 и видео сохраняются сюда. В этом окне можно создать новую папку.', 'MP3 and video files are saved here. You can create a new folder in this window.'),
       defaultPath: current,
-      buttonLabel: 'Выбрать эту папку',
+      buttonLabel: tr('Выбрать эту папку', 'Choose this folder'),
       properties: ['openDirectory', 'createDirectory'],
     });
     if (picked.canceled || !picked.filePaths[0]) return { ok: false as const, dir: current };
@@ -2662,7 +2681,7 @@ function setupIpc() {
 
   ipcMain.handle('download-youtube', async (_, payload: { url?: string; kind?: YoutubeDownloadKind }) => {
     const id = youtubeVideoId(String(payload?.url || ''));
-    if (!id) throw new Error('Нужна ссылка на ролик YouTube');
+    if (!id) throw new Error(tr('Нужна ссылка на ролик YouTube', 'A YouTube video link is required'));
     const kind: YoutubeDownloadKind = payload?.kind === 'video' ? 'video' : 'audio';
     const dir = currentYoutubeDownloadDir();
     mkdirSync(dir, { recursive: true });
@@ -2690,10 +2709,11 @@ function setupIpc() {
     if (!filePath || !existsSync(filePath) || !isInsideDir(filePath, dir)) {
       const found = readdirSync(dir).find((name) => name.includes(`[${id}]`) && name.toLowerCase().endsWith(ext));
       if (!found) {
-        throw new Error(kind === 'audio' ? 'Не удалось сохранить MP3' : 'Не удалось сохранить видео');
+        throw new Error(kind === 'audio' ? tr('Не удалось сохранить MP3', 'Could not save the MP3') : tr('Не удалось сохранить видео', 'Could not save the video'));
       }
       filePath = join(dir, found);
     }
+    rememberPickedMedia(filePath);
     return {
       path: filePath,
       title: parsed.title.replace(/\s+/g, ' ').trim().slice(0, 180) || id,
@@ -3929,7 +3949,18 @@ function setupIpc() {
       target: settings.key,
       set: { value }
     }).run();
-    if (key === 'RUNWAY_API_SECRET' || key === 'H3_ENDPOINT') {
+    if (key === UI_LANGUAGE_KEY) setUiLanguage(value);
+    if (
+      key === 'RUNWAY_API_SECRET'
+      || key === 'H3_ENDPOINT'
+      || key === 'FAL_KEY'
+      || key === 'SEEDANCE_API_KEY'
+      || key === 'KLING_API_KEY'
+      || key === 'DASHSCOPE_API_KEY'
+      || key === 'WAN3_API_KEY'
+      || key === 'QWEN_API_KEY'
+      || key === 'LUMA_API_KEY'
+    ) {
       if (key === 'RUNWAY_API_SECRET' && value.trim() && !hasH3Endpoint()) {
         putSettingValue(ACTIVE_VIDEO_MODEL_KEY, RUNWAY_MODEL_ID);
       }
@@ -3946,9 +3977,9 @@ function setupIpc() {
   /** Open a native file-picker and return the chosen video path (or null). */
   ipcMain.handle('packer:pick-video', async () => {
     const result = await dialog.showOpenDialog({
-      title: 'Выберите видео',
+      title: tr('Выберите видео', 'Choose a video'),
       properties: ['openFile'],
-      filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'] }],
+      filters: [{ name: tr('Видео', 'Video'), extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'] }],
     });
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
@@ -4236,6 +4267,7 @@ app.whenReady().then(() => {
   protocol.handle('asset', (request) => serveAssetFile(request));
 
   initDb();
+  setUiLanguage(getSettingValue(UI_LANGUAGE_KEY));
   hardwareDetector.scanLocal();
   applyAutoModelsIfNeeded();
   setupIpc();

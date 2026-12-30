@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -257,7 +258,7 @@ export function VoiceoverScriptEditor(): ReactNode {
                     ) : null}
                     <span className={styles.voScriptWords}>
                       {words}
-                      {spoken != null && spoken > 0 ? ` · ${Math.round(spoken * 10) / 10} с` : ''}
+                      {spoken != null && spoken > 0 ? tr(` · ${Math.round(spoken * 10) / 10} с`, ` · ${Math.round(spoken * 10) / 10}s`) : ''}
                     </span>
                   </header>
                   <textarea
@@ -276,7 +277,7 @@ export function VoiceoverScriptEditor(): ReactNode {
                     disabled={busy}
                   />
                   {seg.review_issues?.length ? (
-                    <p className={styles.hintTight}>Проверка: {seg.review_issues.join('; ')}.</p>
+                    <p className={styles.hintTight}>{tr('Проверка:', 'Review:')} {seg.review_issues.join('; ')}.</p>
                   ) : null}
                   {lang === 'ru' && pronIndex === index ? (
                     <SegmentPronunciationFix index={index} text={seg.text} />
@@ -288,7 +289,7 @@ export function VoiceoverScriptEditor(): ReactNode {
                       onClick={() => d.regenerateVoiceSegment(index)}
                       disabled={busy || !d.ttsReady}
                     >
-                      Заново озвучить
+                      {tr('Заново озвучить', 'Re-voice')}
                     </button>
                   ) : null}
                 </article>
@@ -335,7 +336,7 @@ export function VoiceoverScriptEditor(): ReactNode {
                     onClick={d.alignNarrationToPicture}
                     disabled={busy}
                   >
-                    Убрать паузы в A1
+                    {tr('Убрать паузы в A1', 'Remove pauses on A1')}
                   </button>
                   {d.narrationAlignNote ? <p className={styles.hintTight}>{d.narrationAlignNote}</p> : null}
                   {!hasValidSample ? (

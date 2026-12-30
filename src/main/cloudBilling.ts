@@ -1,3 +1,4 @@
+import { tr } from '../shared/ui-language';
 /**
  * Verifies RunPod / Vast.ai / fal.ai accounts and tracks cloud spend.
  */
@@ -91,7 +92,7 @@ function emptyAccount(): BillingAccount {
     status: 'unregistered',
     balanceUsd: 0,
     syncedAt: null,
-    detail: 'Ключ облачного провайдера не добавлен',
+    detail: tr('Ключ облачного провайдера не добавлен', 'No cloud provider key added'),
   };
 }
 
@@ -152,7 +153,7 @@ export class CloudBillingService {
       });
     const active = forecasts.find((row) => row.profileId === this.deps.activeProfileId()) || forecasts[forecasts.length - 1];
     const forecastText = active
-      ? `Хватит примерно на ~${formatRemainingBudget(active.remainingMinutes)} работы ${active.shortName} или ~${active.estimatedVideos} видеороликов`
+      ? tr(`Хватит примерно на ~${formatRemainingBudget(active.remainingMinutes)} работы ${active.shortName} или ~${active.estimatedVideos} видеороликов`, `Enough for about ${formatRemainingBudget(active.remainingMinutes)} on ${active.shortName} or ~${active.estimatedVideos} videos`)
       : '';
     return {
       account,
@@ -195,12 +196,12 @@ export class CloudBillingService {
       balanceUsd: probed.balanceUsd,
       syncedAt: Date.now(),
       detail: status === 'invalid_key'
-        ? 'Ключ отклонён провайдером'
+        ? tr('Ключ отклонён провайдером', 'The provider rejected the key')
         : status === 'unregistered'
-          ? 'Аккаунт не найден'
+          ? tr('Аккаунт не найден', 'Account not found')
           : status === 'low_balance'
-            ? `Мало средств (${probed.balanceUsd.toFixed(2)})`
-            : `Аккаунт активен${probed.email ? ` (${probed.email})` : ''}`,
+            ? tr(`Мало средств (${probed.balanceUsd.toFixed(2)})`, `Low balance (${probed.balanceUsd.toFixed(2)})`)
+            : tr(`Аккаунт активен${probed.email ? ` (${probed.email})` : ''}`, `Account active${probed.email ? ` (${probed.email})` : ''}`),
     };
     this.writeAccount(account);
     return account;
@@ -259,7 +260,7 @@ export class CloudBillingService {
     if (account.balanceUsd <= 0 || account.balanceUsd < estimate) {
       const gpu = COMPUTE_PROFILES.find((profile) => profile.id === profileId)?.shortName || 'GPU';
       throw new Error(
-        `Недостаточно средств на балансе провайдера для запуска на ${gpu}. Пополните счет или переключитесь на локальный M4 Max.`,
+        tr(`Недостаточно средств на балансе провайдера для запуска на ${gpu}. Пополните счет или переключитесь на локальный M4 Max.`, `Not enough provider balance to run on ${gpu}. Top up or switch to the local M4 Max.`),
       );
     }
   }

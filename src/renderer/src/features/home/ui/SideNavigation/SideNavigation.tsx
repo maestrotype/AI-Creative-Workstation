@@ -1,3 +1,4 @@
+import { projectDisplayName } from '../../../../../../shared/ui-language';
 /**
  * SideNavigation — primary navigation rail (presentational).
  *
@@ -100,7 +101,7 @@ export function SideNavigation({
       {activeProjectName ? (
         <div className={styles.projectBadge}>
           <span className={styles.projectBadgeLabel}>{t('nav.active_project')}</span>
-          <span className={styles.projectBadgeName}>{activeProjectName}</span>
+          <span className={styles.projectBadgeName}>{projectDisplayName(activeProjectName)}</span>
         </div>
       ) : null}
 

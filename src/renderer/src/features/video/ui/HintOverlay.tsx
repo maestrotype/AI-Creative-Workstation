@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from 'react';
 
@@ -261,7 +262,7 @@ export function HintOverlay({
                   top: `${hint.targetY}%`,
                   ...(hint.type === 'dot' ? { background: hint.color || '#f2c14e' } : {}),
                 }}
-                title={hint.type === 'arrow' ? 'Куда указывает стрелка' : 'Точка на кадре'}
+                title={hint.type === 'arrow' ? tr('Куда указывает стрелка', 'Where the arrow points') : tr('Точка на кадре', 'Point on the frame')}
                 onPointerDown={(e) => begin(e, {
                   kind: 'target',
                   id: hint.id,

@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import type { BinItem, TimelineClip } from './directorTimeline';
 import { MARKETPLACE_V0_BLOCKS } from './marketplaceVoiceoverPack';
 import type { TranscriptSegment } from './videoAnalysis';
@@ -30,7 +31,7 @@ export function v1ChapterSpans(
       if (!bin || (bin.kind !== 'video' && bin.kind !== 'image')) return null;
       const dur = Math.max(0.5, clip.durationSec || bin.durationSec || 0);
       return {
-        title: (clip.label || bin.name || '').trim() || 'Глава',
+        title: (clip.label || bin.name || '').trim() || tr('Глава', 'Chapter'),
         startSec: clip.startSec,
         endSec: clip.startSec + dur,
         mediaKind: bin.kind === 'image' ? 'image' as const : 'video' as const,

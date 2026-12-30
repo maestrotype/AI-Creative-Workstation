@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -193,7 +194,7 @@ export function SpeechProbePage(): ReactNode {
                       {t('speech.listen')}
                     </button>
                     <p className={styles.meta}>
-                      {`${take.duration_sec ?? '—'} с · ${take.sample_rate ?? '—'} Hz · ${take.channels ?? '—'} ch · RMS ${level(take.rms_db)} · peak ${level(take.peak_db)}`}
+                      {`${take.duration_sec ?? '—'} ${tr('с', 's')} · ${take.sample_rate ?? '—'} Hz · ${take.channels ?? '—'} ch · RMS ${level(take.rms_db)} · peak ${level(take.peak_db)}`}
                     </p>
                     {take.note ? <p className={styles.meta}>{take.note}</p> : null}
                     {take.file_path ? <p className={styles.path}>{take.file_path}</p> : null}

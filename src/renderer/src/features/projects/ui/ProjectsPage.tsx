@@ -1,3 +1,4 @@
+import { projectDisplayName, tr } from '../../../../../shared/ui-language';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -40,6 +41,7 @@ export function ProjectsPage(): ReactNode {
   const [creating, setCreating] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [fixBusy, setFixBusy] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
 
   const refresh = async () => {
     if (!window.api?.listProjects) return;
@@ -52,8 +54,12 @@ export function ProjectsPage(): ReactNode {
       if (status?.deniedDocuments && list.length === 0) {
         setAccessDenied(true);
         setError(
-          'Нет доступа к ~/Documents/Canvas — там лежат ваши проекты. '
-          + 'Разрешите доступ в настройках macOS или выберите эту папку вручную.',
+          tr(
+            'Нет доступа к ~/Documents/Canvas — там лежат ваши проекты. '
+            + 'Разрешите доступ в настройках macOS или выберите эту папку вручную.',
+            'No access to ~/Documents/Canvas, where your projects are stored. '
+            + 'Allow access in macOS settings or choose this folder manually.',
+          ),
         );
       }
     } catch (err) {
@@ -207,6 +213,19 @@ export function ProjectsPage(): ReactNode {
     await refresh();
   };
 
+  const rename = async () => {
+    const name = renaming?.name.trim();
+    if (!renaming || !name || !window.api?.loadProject || !window.api.saveProject) return;
+    try {
+      const doc = await window.api.loadProject(renaming.id);
+      await window.api.saveProject({ ...doc, name });
+      setRenaming(null);
+      await refresh();
+    } catch (err) {
+      setError(ipcMessage(err));
+    }
+  };
+
   const lastId = readLastProjectId();
   const lastItem = lastId ? items.find((item) => item.id === lastId) : undefined;
 
@@ -255,7 +274,7 @@ export function ProjectsPage(): ReactNode {
           className={styles.continueBar}
           onClick={() => navigate(editorHref(lastItem.id))}
         >
-          <strong>{t('projects.continue', { name: lastItem.name })}</strong>
+          <strong>{t('projects.continue', { name: projectDisplayName(lastItem.name) })}</strong>
           <span>{t('projects.continue_hint')}</span>
         </button>
       ) : null}
@@ -266,13 +285,13 @@ export function ProjectsPage(): ReactNode {
           {accessDenied ? (
             <div className={styles.errorActions}>
               <button type="button" className={styles.ghostBtn} disabled={fixBusy} onClick={() => void openPrivacySettings()}>
-                Открыть настройки доступа
+                {tr('Открыть настройки доступа', 'Open privacy settings')}
               </button>
               <button type="button" className={styles.newButton} disabled={fixBusy} onClick={() => void pickCanvasFolder()}>
-                Выбрать папку Canvas…
+                {tr('Выбрать папку Canvas…', 'Choose Canvas folder…')}
               </button>
               <button type="button" className={styles.ghostBtn} disabled={fixBusy} onClick={() => void refresh()}>
-                Проверить снова
+                {tr('Проверить снова', 'Check again')}
               </button>
             </div>
           ) : null}
@@ -332,7 +351,7 @@ export function ProjectsPage(): ReactNode {
                   )}
                 </div>
                 <div className={styles.cardBody}>
-                  <strong>{item.name}</strong>
+                  <strong>{projectDisplayName(item.name)}</strong>
                   <span>
                     {item.format === 'shorts' ? t('projects.format_shorts') : t('projects.format_landscape')}
                     {' · '}
@@ -342,6 +361,31 @@ export function ProjectsPage(): ReactNode {
                   </span>
                 </div>
               </button>
+              {renaming?.id === item.id ? (
+                <form
+                  className={styles.cardActions}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void rename();
+                  }}
+                >
+                  <input
+                    className={`${styles.select} ${styles.renameInput}`}
+                    value={renaming.name}
+                    aria-label={tr('Название проекта', 'Project name')}
+                    autoFocus
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setRenaming({ id: item.id, name: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }}
+                  />
+                  <button type="button" className={styles.ghostBtn} onClick={() => setRenaming(null)}>
+                    {tr('Отмена', 'Cancel')}
+                  </button>
+                  <button type="submit" className={styles.ghostBtn} disabled={!renaming.name.trim()}>
+                    {tr('Сохранить', 'Save')}
+                  </button>
+                </form>
+              ) : (
               <div className={styles.cardActions}>
                 <button
                   type="button"
@@ -367,15 +411,23 @@ export function ProjectsPage(): ReactNode {
                 </button>
                 <button
                   type="button"
+                  className={styles.ghostBtn}
+                  onClick={() => setRenaming({ id: item.id, name: projectDisplayName(item.name) })}
+                >
+                  {tr('Переименовать', 'Rename')}
+                </button>
+                <button
+                  type="button"
                   className={styles.cardDelete}
                   onClick={(e) => {
                     e.stopPropagation();
-                    void remove(item.id, item.name);
+                    void remove(item.id, projectDisplayName(item.name));
                   }}
                 >
                   {t('projects.delete')}
                 </button>
               </div>
+              )}
             </li>
           ))}
         </ul>

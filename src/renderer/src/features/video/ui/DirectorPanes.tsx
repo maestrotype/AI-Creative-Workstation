@@ -1,3 +1,4 @@
+import { assemblyDisplayText, tr } from '../../../../../shared/ui-language';
 import type { DragEvent, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 
@@ -712,9 +713,9 @@ export function DirectorSourcesPane({
       onDrop={onSourcesDrop}
     >
       <div className={styles.importGrid}>
-        <button type="button" className={styles.toolPrimary} onClick={d.pickVideo} title={d.t('video.dir_add_video')}>Видео</button>
-        <button type="button" className={styles.toolBtn} onClick={d.pickImage} title={d.t('video.dir_add_image')}>Фото</button>
-        <button type="button" className={styles.toolBtn} onClick={d.pickAudio} title={d.t('video.dir_add_audio')}>Звук</button>
+        <button type="button" className={styles.toolPrimary} onClick={d.pickVideo} title={d.t('video.dir_add_video')}>{tr('Видео', 'Video')}</button>
+        <button type="button" className={styles.toolBtn} onClick={d.pickImage} title={d.t('video.dir_add_image')}>{tr('Фото', 'Photo')}</button>
+        <button type="button" className={styles.toolBtn} onClick={d.pickAudio} title={d.t('video.dir_add_audio')}>{tr('Звук', 'Audio')}</button>
       </div>
 
       {compact ? null : (
@@ -824,7 +825,7 @@ export function DirectorSourcesPane({
             {compact ? (
               <span>{d.t('video.shot_bin_hint')}</span>
             ) : d.assemblyRationale ? (
-              <span>{d.assemblyRationale}</span>
+              <span>{assemblyDisplayText(d.assemblyRationale)}</span>
             ) : null}
           </div>
           <ul className={styles.shotList}>

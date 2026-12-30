@@ -1,3 +1,4 @@
+import { assemblyDisplayText, projectDisplayName, tr } from '../../../../../shared/ui-language';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -71,7 +72,7 @@ export function ClipInspector({
   }, [d.clips, d.bins, d.shots, d.total, d.voiceover.status, d.exportPath, d.productStillPath]);
 
   const productThumb = d.productStillPath ? toAssetUrl(d.productStillPath) : null;
-  const filmName = d.projectScope?.name?.trim() || 'Product film';
+  const filmName = projectDisplayName(d.projectScope?.name?.trim() || 'Product film');
 
   const setDuration = (seconds: number) => {
     if (!clip) return;
@@ -90,10 +91,10 @@ export function ClipInspector({
 
   const audioPolicy = d.exportSettings.audioPolicy;
   const policyHint = audioPolicy === 'replace'
-    ? 'Голос внутри файла не звучит. Слышно только вашу озвучку.'
+    ? tr('Голос внутри файла не звучит. Слышно только вашу озвучку.', 'The original audio is muted. Only your voiceover is heard.')
     : audioPolicy === 'duck'
-      ? 'Голос внутри файла тише, пока говорит ваша озвучка.'
-      : 'Голос внутри файла остаётся. Ваша озвучка звучит поверх.';
+      ? tr('Голос внутри файла тише, пока говорит ваша озвучка.', 'The original audio is lowered while your voiceover plays.')
+      : tr('Голос внутри файла остаётся. Ваша озвучка звучит поверх.', 'The original audio stays. Your voiceover plays over it.');
 
   const heardLine = (d.voiceover.script?.segments ?? [])
     .map((seg) => (seg.text || seg.text_en || '').trim())
@@ -107,7 +108,7 @@ export function ClipInspector({
     <div className={s.block}>
       {onOpenVoiceover ? (
         <button type="button" className={s.btnPrimaryWide} onClick={onOpenVoiceover}>
-          Заменить голос моим
+          {tr('Заменить голос моим', 'Replace voice with mine')}
         </button>
       ) : null}
       {textPath ? (
@@ -120,22 +121,22 @@ export function ClipInspector({
             pull: true,
           })}
         >
-          Разбор ролика
+          {tr('Разбор ролика', 'Review video')}
         </Link>
       ) : null}
       {heardLine ? (
         <div className={s.heardPreview}>
-          <div className={s.sectionLabel}>Текст озвучки</div>
+          <div className={s.sectionLabel}>{tr('Текст озвучки', 'Voiceover script')}</div>
           <p className={s.hint}>{heardLine}</p>
           {d.narrationAlignNote ? <p className={s.hint}>{d.narrationAlignNote}</p> : null}
         </div>
       ) : null}
-      <div className={s.sectionLabel}>Голос внутри файла</div>
-      <div className={s.policy} role="group" aria-label="Голос внутри файла">
+      <div className={s.sectionLabel}>{tr('Голос внутри файла', 'Original audio')}</div>
+      <div className={s.policy} role="group" aria-label={tr('Голос внутри файла', 'Original audio')}>
         {([
-          ['original', 'Оставить'],
-          ['duck', 'Тише'],
-          ['replace', 'Убрать'],
+          ['original', tr('Оставить', 'Keep')],
+          ['duck', tr('Тише', 'Lower')],
+          ['replace', tr('Убрать', 'Mute')],
         ] as const).map(([value, label]) => (
           <button
             key={value}
@@ -150,7 +151,7 @@ export function ClipInspector({
       </div>
       <p className={s.hint}>{policyHint}</p>
       <details className={s.fold}>
-        <summary>Кадры товара</summary>
+        <summary>{tr('Кадры товара', 'Product shots')}</summary>
         <div className={s.presets}>
           {ASSEMBLE_TARGETS.map((sec) => (
             <button
@@ -170,7 +171,7 @@ export function ClipInspector({
           onClick={() => d.applyAutoAssemble(assembleTarget)}
           disabled={d.shots.length === 0 && !d.productStillPath}
         >
-          Собрать ролик → {assembleTarget} с
+          {tr(`Собрать ролик → ${assembleTarget} с`, `Assemble video → ${assembleTarget}s`)}
         </button>
         <button
           type="button"
@@ -178,7 +179,7 @@ export function ClipInspector({
           disabled={d.aiBusy || !d.productStillPath}
           onClick={() => { void d.generateProductShotSet(); }}
         >
-          {d.aiBusy && d.aiStatus ? d.aiStatus : '4 кадра: герой, деталь, ракурс, фича'}
+          {d.aiBusy && d.aiStatus ? d.aiStatus : tr('4 кадра: герой, деталь, ракурс, фича', '4 shots: hero, detail, angle, feature')}
         </button>
         <button
           type="button"
@@ -191,10 +192,10 @@ export function ClipInspector({
             durationSec: 3.4,
           })}
         >
-          Hero-кадр
+          {tr('Hero-кадр', 'Hero shot')}
         </button>
         {!d.productStillPath ? (
-          <p className={s.hint}>Для этих кадров нужен снимок товара.</p>
+          <p className={s.hint}>{tr('Для этих кадров нужен снимок товара.', 'These shots need a product photo.')}</p>
         ) : null}
       </details>
     </div>
@@ -212,16 +213,16 @@ export function ClipInspector({
     return (
       <aside className={s.root}>
         <header className={s.head}>
-          <h2 className={s.title}>Фильм</h2>
+          <h2 className={s.title}>{tr('Фильм', 'Film')}</h2>
           <span className={s.kind}>{formatClock(filmStats.duration)}</span>
         </header>
 
         <p className={s.filmFacts}>
           {filmName}
           {' · '}
-          {filmStats.clips} клипов
-          {d.chapterCount > 1 ? ` · ${d.chapterCount} глав` : ''}
-          {filmStats.narration ? ' · озвучка' : ''}
+          {tr(`${filmStats.clips} клипов`, `${filmStats.clips} clips`)}
+          {d.chapterCount > 1 ? tr(` · ${d.chapterCount} глав`, ` · ${d.chapterCount} chapters`) : ''}
+          {filmStats.narration ? tr(' · озвучка', ' · voiceover') : ''}
         </p>
 
         {productThumb ? (
@@ -232,14 +233,14 @@ export function ClipInspector({
                 <span className={s.productBrief}>{d.filmBrief.trim().slice(0, 140)}</span>
               ) : null}
               <button type="button" className={s.btn} onClick={d.pickProductStill}>
-                Другой снимок
+                {tr('Другой снимок', 'Change photo')}
               </button>
             </div>
           </div>
         ) : null}
 
         {d.assemblyRationale ? (
-          <p className={s.hint}>Assembly: {d.assemblyRationale}</p>
+          <p className={s.hint}>Assembly: {assemblyDisplayText(d.assemblyRationale)}</p>
         ) : null}
 
         {filmActions}
@@ -259,9 +260,9 @@ export function ClipInspector({
   return (
     <aside className={s.root}>
       <header className={s.head}>
-        <h2 className={s.title}>Клип</h2>
+        <h2 className={s.title}>{tr('Клип', 'Clip')}</h2>
         <button type="button" className={s.backFilm} onClick={() => d.setSelectedClip(null)}>
-          ← Фильм
+          {tr('← Фильм', '← Film')}
         </button>
       </header>
 
@@ -281,7 +282,7 @@ export function ClipInspector({
         )}
         <div className={s.productMeta}>
           <strong>{filmName}</strong>
-          <span>{formatClock(filmStats.duration)} · к фильму</span>
+          <span>{formatClock(filmStats.duration)} · {tr('к фильму', 'back to film')}</span>
         </div>
       </div>
 
@@ -300,11 +301,11 @@ export function ClipInspector({
           <div className={s.actions}>
             {clip.track === 'v2' ? (
               <button type="button" className={s.btnPrimary} onClick={() => d.moveClipToTrack(clip.id, 'v1')}>
-                На V1 — полный кадр
+                {tr('На V1 — полный кадр', 'On V1, full frame')}
               </button>
             ) : (
               <button type="button" className={s.btn} onClick={() => d.moveClipToTrack(clip.id, 'v2')}>
-                На V2 — в уголке
+                {tr('На V2 — в уголке', 'On V2, in the corner')}
               </button>
             )}
           </div>
@@ -348,7 +349,7 @@ export function ClipInspector({
             onClick={() => d.setProductStillFromBin(bin.id)}
             disabled={Boolean(d.productStillPath && bin.path === d.productStillPath)}
           >
-            {d.productStillPath && bin.path === d.productStillPath ? 'Товарный кадр ✓' : 'Сделать товарным кадром'}
+            {d.productStillPath && bin.path === d.productStillPath ? tr('Товарный кадр ✓', 'Product shot ✓') : tr('Сделать товарным кадром', 'Set as product shot')}
           </button>
         ) : null}
       </div>
@@ -411,7 +412,7 @@ export function ClipInspector({
 
       {clip.track.startsWith('a') && clip.text ? (
         <div className={s.block}>
-          <div className={s.sectionLabel}>Озвучка</div>
+          <div className={s.sectionLabel}>{tr('Озвучка', 'Voiceover')}</div>
           <p className={s.prompt}>{clip.text}</p>
         </div>
       ) : null}

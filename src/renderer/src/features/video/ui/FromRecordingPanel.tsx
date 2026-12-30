@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -138,9 +139,9 @@ export function FromRecordingPanel({
       <section className={styles.card}>
         <h2 className={styles.subtitle}>{t('video.clean_title')}</h2>
         <p className={styles.hint}>
-          Кнопки посреди кадра эта кнопка не стирает: она только обрезает края. Обведите их кнопкой «Стереть» под превью.
+          {tr('Кнопки посреди кадра эта кнопка не стирает: она только обрезает края. Обведите их кнопкой «Стереть» под превью.', 'This only crops the edges. To remove buttons in the middle of the frame, outline them with the erase tool below the preview.')}
         </p>
-        {activeName ? <p className={styles.hint}>{screencastPath ? activeName : `С дорожки: ${activeName}`}</p> : null}
+        {activeName ? <p className={styles.hint}>{screencastPath ? activeName : tr(`С дорожки: ${activeName}`, `From track: ${activeName}`)}</p> : null}
         <label className={styles.label} htmlFor="clean-prompt">{t('video.clean_prompt')}</label>
         <textarea
           id="clean-prompt"
@@ -161,7 +162,7 @@ export function FromRecordingPanel({
         </div>
         <div className={styles.actions}>
           <button type="button" className={recording ? styles.primary : styles.secondary} onClick={() => { void toggleScreenRecording(); }} disabled={cleanBusy}>
-            {recording ? 'Стоп' : 'Запись экрана'}
+            {recording ? tr('Стоп', 'Stop') : tr('Запись экрана', 'Record screen')}
           </button>
           <button type="button" className={styles.secondary} onClick={() => { void handlePickScreencast(); }} disabled={cleanBusy}>
             {t('video.clean_choose')}

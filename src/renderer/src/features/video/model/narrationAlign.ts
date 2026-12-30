@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 /** Place each spoken line on the picture slot it belongs to.
 
 A long line is shortened to that slot. It does not push the next line off its picture.
@@ -74,7 +75,7 @@ export function alignedNarrationStarts(
 ): { starts: number[]; summary: string } {
   const pieces: NarrationPiece[] = durations.map((durationSec, index) => ({
     id: String(index),
-    label: `Реплика ${index + 1}`,
+    label: tr(`Реплика ${index + 1}`, `Line ${index + 1}`),
     startSec: -1,
     durationSec,
     anchorSec: anchors[index],
@@ -290,7 +291,7 @@ export function planNarrationAlign(chapters: PictureSpan[], pieces: NarrationPie
     return {
       placements: lines.map((line) => ({ id: line.id, startSec: line.startSec })),
       moves: [],
-      summary: 'На шкале нет глав видео или озвучки — подогнать не к чему.',
+      summary: tr('На шкале нет глав видео или озвучки — подогнать не к чему.', 'There are no video chapters or voiceover on the timeline to align.'),
     };
   }
 
@@ -303,14 +304,14 @@ export function planNarrationAlign(chapters: PictureSpan[], pieces: NarrationPie
     if (line.durationSec <= room + EPS) return;
     const home = chapterAt(pics, slot.startSec) ?? pics[0];
     notes.push(
-      `«${line.label}» звучит ${line.durationSec.toFixed(1)} с, а кадр «${home.title}» даёт ей ${room.toFixed(1)} с. Реплика укорачивается под этот кадр и не сдвигает следующую.`,
+      tr(`«${line.label}» звучит ${line.durationSec.toFixed(1)} с, а кадр «${home.title}» даёт ей ${room.toFixed(1)} с. Реплика укорачивается под этот кадр и не сдвигает следующую.`, `“${line.label}” runs ${line.durationSec.toFixed(1)}s, but shot “${home.title}” allows ${room.toFixed(1)}s. The line is shortened to fit without moving the next one.`),
     );
   });
 
   pics.forEach((chapter) => {
     const hasLine = resolved.some((start) => start >= chapter.startSec - 0.2 && start < chapter.endSec - 0.2);
     if (!hasLine) {
-      notes.push(`В главе «${chapter.title}» (${clock(chapter.startSec)}) нет реплики, которая начинается вместе с кадром.`);
+      notes.push(tr(`В главе «${chapter.title}» (${clock(chapter.startSec)}) нет реплики, которая начинается вместе с кадром.`, `Chapter “${chapter.title}” (${clock(chapter.startSec)}) has no line that starts with the shot.`));
     }
   });
 
@@ -323,13 +324,13 @@ export function planNarrationAlign(chapters: PictureSpan[], pieces: NarrationPie
   if (unplaced) {
     summary = notes.length
       ? notes.join(' ')
-      : 'Реплики поставлены на начало своих глав.';
+      : tr('Реплики поставлены на начало своих глав.', 'Lines now start with their chapters.');
   } else if (!moves.length && !notes.length) {
-    summary = 'Озвучка уже начинается вместе с главами.';
+    summary = tr('Озвучка уже начинается вместе с главами.', 'The voiceover already starts with the chapters.');
   } else if (!moves.length) {
-    summary = `Сдвигать нечего: реплики и так стоят вплотную. ${notes.join(' ')}`;
+    summary = tr(`Сдвигать нечего: реплики и так стоят вплотную. ${notes.join(' ')}`, `Nothing to move: the lines are already back to back. ${notes.join(' ')}`);
   } else {
-    summary = [`Сдвинул ${moves.length} реплик к кадрам.`, ...notes].join(' ');
+    summary = [tr(`Сдвинул ${moves.length} реплик к кадрам.`, `Moved ${moves.length} lines to their shots.`), ...notes].join(' ');
   }
   const byId = new Map(lines.map((line, index) => [line.id, resolved[index]]));
   return {

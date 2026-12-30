@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import type { CSSProperties, ReactNode, PointerEvent, WheelEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -590,10 +591,10 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
       setExtractModalOpen(false);
       setExtractSuccess(
         extractMode === 'both'
-          ? 'Звук успешно отделён на дорожку A2, а видео заменено на версию без звука.'
+          ? tr('Звук успешно отделён на дорожку A2, а видео заменено на версию без звука.', 'Audio was detached to track A2 and the video was replaced with a silent version.')
           : extractMode === 'audio_only'
-            ? 'Аудиодорожка успешно извлечена в WAV и добавлена на дорожку A2.'
-            : 'Создана копия видеофайла без звука.',
+            ? tr('Аудиодорожка успешно извлечена в WAV и добавлена на дорожку A2.', 'The audio track was extracted to WAV and added to track A2.')
+            : tr('Создана копия видеофайла без звука.', 'A silent copy of the video was created.'),
       );
       setTimeout(() => setExtractSuccess(null), 5000);
     } catch {
@@ -707,7 +708,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
             d.removeClip(clip.id);
             if (selectedItem?.id === clip.id) selectClip(null);
           }}
-          title="Удалить клип (Delete)"
+          title={tr('Удалить клип (Delete)', 'Delete clip (Delete)')}
         >
           ✕
         </button>
@@ -719,7 +720,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
             e.stopPropagation();
             handleItemPointerDown(e, 'clip', clip.id, clip.startSec, clip.durationSec, 'trim-out');
           }}
-          title="Изменить длительность (ресайз)"
+          title={tr('Изменить длительность (ресайз)', 'Change duration (resize)')}
         />
       </div>
     );
@@ -739,35 +740,35 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
               className={s.playBtn}
               onClick={d.togglePlay}
               disabled={!hasVideoSource && d.clips.length === 0}
-              title={d.playing ? 'Пауза (Пробел)' : 'Воспроизведение (Пробел)'}
+              title={d.playing ? tr('Пауза (Пробел)', 'Pause (Space)') : tr('Воспроизведение (Пробел)', 'Play (Space)')}
             >
-              {d.playing ? '❚❚ Пауза' : '▶ Воспроизвести'}
+              {d.playing ? tr('❚❚ Пауза', '❚❚ Pause') : tr('▶ Воспроизвести', '▶ Play')}
             </button>
           )}
           <div className={s.timecodeBadge}>
             {formatTimecode(d.playhead)} / {formatTimecode(totalSec)}
           </div>
-          <div className={s.zoomGroup} title="Масштаб шкалы">
-            <button type="button" className={s.zoomBtn} onClick={() => zoomBy(1 / 1.25)} title="Отдалить">−</button>
+          <div className={s.zoomGroup} title={tr('Масштаб шкалы', 'Timeline zoom')}>
+            <button type="button" className={s.zoomBtn} onClick={() => zoomBy(1 / 1.25)} title={tr('Отдалить', 'Zoom out')}>−</button>
             <button
               type="button"
               className={s.zoomBtn}
               data-on={atFitZoom}
               onClick={zoomFit}
-              title="Весь ролик в ширину окна"
+              title={tr('Весь ролик в ширину окна', 'Fit the whole video to the window')}
             >
-              Весь ролик
+              {tr('Весь ролик', 'Fit all')}
             </button>
             <button
               type="button"
               className={s.zoomBtn}
               data-on={!atFitZoom && Math.abs(pxPerSec - readablePx) < Math.max(0.4, readablePx * 0.08)}
               onClick={zoomReadable}
-              title="Короткие кадры остаются крупными, длинная запись прокручивается"
+              title={tr('Короткие кадры остаются крупными, длинная запись прокручивается', 'Short shots stay large and long recordings scroll')}
             >
-              Кадры
+              {tr('Кадры', 'Shots')}
             </button>
-            <button type="button" className={s.zoomBtn} onClick={() => zoomBy(1.25)} title="Приблизить">+</button>
+            <button type="button" className={s.zoomBtn} onClick={() => zoomBy(1.25)} title={tr('Приблизить', 'Zoom in')}>+</button>
           </div>
         </div>
 
@@ -778,9 +779,9 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
               className={s.actionBtnPrimary}
               onClick={() => setExtractModalOpen(true)}
               disabled={d.extractAudioBusy}
-              title="Отделить аудиодорожку от исходного видеофайла"
+              title={tr('Отделить аудиодорожку от исходного видеофайла', 'Detach the audio track from the source video')}
             >
-              🎵 {d.extractAudioBusy ? 'Извлечение...' : 'Отделить звук'}
+              🎵 {d.extractAudioBusy ? tr('Извлечение...', 'Extracting...') : tr('Отделить звук', 'Detach audio')}
             </button>
           ) : null}
 
@@ -793,16 +794,16 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                 endSec: d.playhead + 3,
                 targetX: 50,
                 targetY: 42,
-                text: 'Нажмите сюда',
+                text: tr('Нажмите сюда', 'Click here'),
                 type: 'arrow',
                 size: 'm',
                 animationIn: 'fade',
                 animationOut: 'fade',
               });
             }}
-            title="Добавить подсказку на playhead (3с)"
+            title={tr('Добавить подсказку на playhead (3с)', 'Add a callout at the playhead (3s)')}
           >
-            + Подсказка
+            {tr('+ Подсказка', '+ Callout')}
           </button>
           {d.productStillPath ? (
             <button
@@ -810,9 +811,9 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
               className={s.actionBtn}
               disabled={d.aiBusy}
               onClick={() => { void d.generateProductShotSet(); }}
-              title="Четыре кадра одного товара (если задан still)"
+              title={tr('Четыре кадра одного товара (если задан still)', 'Four shots of one product (requires a product photo)')}
             >
-              {d.aiBusy ? (d.aiStatus || 'Съёмка…') : '4 кадра'}
+              {d.aiBusy ? (d.aiStatus || tr('Съёмка…', 'Shooting…')) : tr('4 кадра', '4 shots')}
             </button>
           ) : null}
         </div>
@@ -831,7 +832,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
 
       <div
         className={s.minimap}
-        title="Карта ролика — клик переносит окно"
+        title={tr('Карта ролика — клик переносит окно', 'Video overview: click to move the view')}
         onPointerDown={(e) => {
           const el = scrollRef.current;
           if (!el || totalSec <= 0) return;
@@ -868,7 +869,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
         onClick={(e) => e.stopPropagation()}
       >
         <div className={s.labelRail} aria-hidden={false}>
-          <div className={s.headerCol}>Таймлайн</div>
+          <div className={s.headerCol}>{tr('Таймлайн', 'Timeline')}</div>
           <div className={s.trackHeader} data-lane="overlay" title={t('video.track_v2_hint')}>
             <div className={s.trackTitleWrap}>
               <span className={s.trackId}>V2</span>
@@ -930,7 +931,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
               <div
                 className={s.playheadThumb}
                 onPointerDown={handlePlayheadPointerDown}
-                title="Зажмите и тяните для перемотки времени"
+                title={tr('Зажмите и тяните для перемотки времени', 'Hold and drag to scrub')}
               />
             </div>
 
@@ -938,7 +939,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
               ref={rulerRef}
               className={s.rulerCanvas}
               onPointerDown={handlePlayheadPointerDown}
-              title="Кликните или тяните по шкале времени для перемотки"
+              title={tr('Кликните или тяните по шкале времени для перемотки', 'Click or drag on the ruler to scrub')}
             >
               {ticks.map((t) => (
                 <div key={t.sec} className={s.rulerTick} style={{ left: t.leftPx }}>
@@ -1034,7 +1035,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                         d.removeCallout(callout.id);
                         if (selectedItem?.id === callout.id) setSelectedItem(null);
                       }}
-                      title="Удалить"
+                      title={tr('Удалить', 'Delete')}
                     >
                       ✕
                     </button>
@@ -1060,9 +1061,12 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
         <div className={s.modalOverlay} onClick={() => setExtractModalOpen(false)}>
           <div className={s.modalBox} onClick={(e) => e.stopPropagation()}>
             <header className={s.modalHead}>
-              <h3 className={s.modalTitle}>🎵 Отделение звуковой дорожки</h3>
+              <h3 className={s.modalTitle}>{tr('🎵 Отделение звуковой дорожки', '🎵 Detach audio track')}</h3>
               <p className={s.modalSubtitle}>
-                Извлечение аудио из «{d.voiceoverSource?.name}» для последующей обработки, наложения эффектов или замены на свою озвучку.
+                {tr(
+                  `Извлечение аудио из «${d.voiceoverSource?.name ?? ''}» для последующей обработки, наложения эффектов или замены на свою озвучку.`,
+                  `Extract audio from “${d.voiceoverSource?.name ?? ''}” to process it, add effects, or replace it with your voiceover.`,
+                )}
               </p>
             </header>
 
@@ -1076,9 +1080,9 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                   {extractMode === 'both' ? <div className={s.radioDot} /> : null}
                 </div>
                 <div className={s.optionText}>
-                  <div className={s.optionHeading}>Извлечь аудио и заглушить видео (Рекомендуется)</div>
+                  <div className={s.optionHeading}>{tr('Извлечь аудио и заглушить видео (Рекомендуется)', 'Extract audio and mute the video (recommended)')}</div>
                   <div className={s.optionDesc}>
-                    Сохраняет звук в WAV-файл на дорожке A2, а видеофайл заменяет на версию без звука. Идеально для замены голоса на новый или раздельной настройки громкости.
+                    {tr('Сохраняет звук в WAV-файл на дорожке A2, а видеофайл заменяет на версию без звука. Идеально для замены голоса на новый или раздельной настройки громкости.', 'Saves the audio as a WAV on track A2 and replaces the video with a silent version. Best for replacing the voice or mixing levels separately.')}
                   </div>
                 </div>
               </label>
@@ -1092,9 +1096,9 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                   {extractMode === 'audio_only' ? <div className={s.radioDot} /> : null}
                 </div>
                 <div className={s.optionText}>
-                  <div className={s.optionHeading}>Только извлечь звук в отдельный WAV</div>
+                  <div className={s.optionHeading}>{tr('Только извлечь звук в отдельный WAV', 'Only extract audio to a separate WAV')}</div>
                   <div className={s.optionDesc}>
-                    Создает аудиофайл WAV и добавляет его в проект, не изменяя исходное видео.
+                    {tr('Создает аудиофайл WAV и добавляет его в проект, не изменяя исходное видео.', 'Creates a WAV file and adds it to the project without changing the source video.')}
                   </div>
                 </div>
               </label>
@@ -1108,9 +1112,9 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                   {extractMode === 'mute_video' ? <div className={s.radioDot} /> : null}
                 </div>
                 <div className={s.optionText}>
-                  <div className={s.optionHeading}>Создать версию видео без звука (Muted)</div>
+                  <div className={s.optionHeading}>{tr('Создать версию видео без звука (Muted)', 'Create a silent version of the video')}</div>
                   <div className={s.optionDesc}>
-                    Быстро удаляет аудиодорожку из видеофайла без пережатия видеопотока.
+                    {tr('Быстро удаляет аудиодорожку из видеофайла без пережатия видеопотока.', 'Quickly removes the audio track without re-encoding the video.')}
                   </div>
                 </div>
               </label>
@@ -1123,7 +1127,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                 onClick={() => setExtractModalOpen(false)}
                 disabled={d.extractAudioBusy}
               >
-                Отмена
+                {tr('Отмена', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -1131,7 +1135,7 @@ export function TrackMixer({ embedded = false }: { embedded?: boolean } = {}): R
                 onClick={onConfirmExtract}
                 disabled={d.extractAudioBusy}
               >
-                {d.extractAudioBusy ? 'Выполняется извлечение...' : 'Выполнить'}
+                {d.extractAudioBusy ? tr('Выполняется извлечение...', 'Extracting...') : tr('Выполнить', 'Apply')}
               </button>
             </footer>
           </div>

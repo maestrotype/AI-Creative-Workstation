@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 /** Film hint (C1). Kept as `Callout` for session compatibility. */
 
 export type HintType = 'plain' | 'dot' | 'arrow';
@@ -50,7 +51,7 @@ export type Hint = Callout;
 
 let nextCalloutId = 1;
 
-const DEFAULT_TEXT = 'Нажмите сюда';
+const defaultText = () => tr('Нажмите сюда', 'Click here');
 
 function clampPct(n: number): number {
   return Math.max(0, Math.min(100, n));
@@ -113,7 +114,7 @@ export function normalizeCallout(raw: Partial<Callout> & { id?: string }): Callo
     boxY,
     boxW,
     boxH,
-    text: (raw.text || DEFAULT_TEXT).trim() || DEFAULT_TEXT,
+    text: (raw.text || defaultText()).trim() || defaultText(),
     title: raw.title,
     type,
     size: raw.size ?? 'm',
@@ -162,9 +163,9 @@ export function normalizeCalloutList(list: unknown): Callout[] {
 
 export function hintTypeLabel(type: HintType): string {
   switch (type) {
-    case 'plain': return 'Простая';
-    case 'dot': return 'Точка';
-    case 'arrow': return 'Стрелка';
+    case 'plain': return tr('Простая', 'Plain');
+    case 'dot': return tr('Точка', 'Dot');
+    case 'arrow': return tr('Стрелка', 'Arrow');
     default: return 'Hint';
   }
 }

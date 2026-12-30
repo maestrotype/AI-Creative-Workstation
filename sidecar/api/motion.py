@@ -18,6 +18,7 @@ from api import runway_cloud
 from api import kling_cloud
 from api import seedance_cloud
 from api import wan3_cloud
+from api import luma_cloud
 from api.video import _ffmpeg_bin, _run_ffmpeg
 from video_capability import IMAGE_TO_VIDEO, assert_mode_allowed, resolve_mode
 
@@ -1196,6 +1197,29 @@ async def generate_video(request: VideoGenRequest):
                 )
             def runner():
                 path = wan3_cloud.run_wan3(
+                    image_path=request.image_path or "",
+                    prompt=request.prompt,
+                    fmt=request.format,
+                    duration_sec=request.duration_sec,
+                    api_key=request.api_secret or "",
+                    job_id=job_id,
+                )
+                return path, {
+                    "frame_count": 0,
+                    "fps": 24,
+                    "duration_sec": float(request.duration_sec or 5),
+                    "motion_score": None,
+                    "low_motion": False,
+                    "prompt_consumed": True,
+                }
+        elif "luma" in (request.model_id or "").lower() or "dream" in (request.model_id or "").lower():
+            if not (request.api_secret or "").strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="VIDEO_CAPABILITY_UNSUPPORTED: Luma API key is missing. Set it in Settings.",
+                )
+            def runner():
+                path = luma_cloud.run_luma(
                     image_path=request.image_path or "",
                     prompt=request.prompt,
                     fmt=request.format,

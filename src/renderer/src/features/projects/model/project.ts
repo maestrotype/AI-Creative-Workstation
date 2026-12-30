@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import type { Callout } from '../../video/model/callout';
 import type { VoiceoverSession } from '../../video/model/voiceoverSession';
 import { MARKETPLACE_BRIEF_RU, MARKETPLACE_V0_BLOCKS, marketplaceVoiceoverSession } from '../../video/model/marketplaceVoiceoverPack';
@@ -384,7 +385,7 @@ export function sceneMediaRows(doc: Pick<ProjectDoc, 'scenes'>): Array<{
       sceneId: scene.id,
       path,
       kind: useStill || (!scene.clipPath && scene.stillPath) ? 'image' : 'video',
-      name: scene.title.trim() || 'Глава',
+      name: scene.title.trim() || tr('Глава', 'Chapter'),
       durationSec: Math.max(0.5, Number(scene.durationSec) || 5),
       effect: (scene.effectPrompt || '').trim(),
     });
@@ -490,7 +491,7 @@ export function timelineFromScenes(
     assembly: {
       targetSec: cursor,
       style: 'chapters',
-      rationale: `${rows.length} глав · ${cursor.toFixed(1)}s`,
+      rationale: tr(`${rows.length} глав · ${cursor.toFixed(1)}s`, `${rows.length} chapters · ${cursor.toFixed(1)}s`),
       createdAt: Date.now(),
     },
   };

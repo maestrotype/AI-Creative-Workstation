@@ -1,3 +1,4 @@
+import { tr } from './ui-language';
 /**
  * Cloud provider billing math and account status.
  */
@@ -78,8 +79,8 @@ export function formatRemainingBudget(minutes: number): string {
   const total = Math.max(0, Math.round(minutes));
   const hours = Math.floor(total / 60);
   const mins = total % 60;
-  if (hours <= 0) return `${mins} мин`;
-  return `${hours} ч ${mins} мин`;
+  if (hours <= 0) return tr(`${mins} мин`, `${mins} min`);
+  return tr(`${hours} ч ${mins} мин`, `${hours}h ${mins}m`);
 }
 
 export function isCloudProviderId(value: string | null | undefined): value is CloudProviderId {

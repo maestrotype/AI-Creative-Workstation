@@ -1,3 +1,4 @@
+import { tr } from './ui-language';
 /**
  * Picks the default model for each task from the active hardware class.
  * Names map onto weights this app can actually run.
@@ -62,12 +63,13 @@ export function pickAutoModel(kind: PipelineKind, passport: HardwarePassport): A
   const row = PICKS[passport.hardwareClass][kind];
   const gpu = passport.gpuName;
   const cloudNote = row.cloudRecommended
-    ? ' Для тяжёлого 3D лучше облачный CUDA-узел.'
+    ? tr(' Для тяжёлого 3D лучше облачный CUDA-узел.', ' A cloud CUDA node is better for heavy 3D.')
     : '';
   return {
     kind,
     ...row,
-    hint: `Выбрано автоматически: ${row.displayName} [${row.format}] под ${gpu}.${cloudNote}`,
+    format: row.format === 'локально' ? tr('локально', 'local') : row.format,
+    hint: tr(`Выбрано автоматически: ${row.displayName} [${row.format}] под ${gpu}.${cloudNote}`, `Auto-selected: ${row.displayName} [${row.format === 'локально' ? 'local' : row.format}] for ${gpu}.${cloudNote}`),
   };
 }
 

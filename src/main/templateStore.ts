@@ -1,3 +1,4 @@
+import { tr } from '../shared/ui-language';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -56,7 +57,7 @@ export function listFilmTemplates(root?: string): FilmTemplate[] {
 
 export function saveFilmTemplate(input: FilmTemplateDraft, root = templatesRoot()): FilmTemplate {
   const draft = sanitizeTemplateDraft(input);
-  if (!draft) throw new Error('Укажите название и хотя бы одну главу');
+  if (!draft) throw new Error(tr('Укажите название и хотя бы одну главу', 'Enter a name and at least one chapter'));
   try {
     const now = Date.now();
     const template: FilmTemplate = {

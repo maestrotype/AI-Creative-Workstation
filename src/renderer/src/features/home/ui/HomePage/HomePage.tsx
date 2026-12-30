@@ -19,6 +19,7 @@ import { IntentInput } from '../../../../shared/ui/IntentInput/IntentInput';
 import { filePathFromAssetUrl } from '../../../studio/store/workspaceBridgeStore';
 import { attachGeneratedToFilm } from '../../../projects/model/attachToFilm';
 import { isVoiceoverIntent, pickAndStartVoiceover, startProjectFromVideo } from '../../../projects/model/startVoiceover';
+import { startPromptFilm } from '../../model/promptFilm';
 import { useHomeStore } from '../../store/homeStore';
 import { useCreateStore } from '../../../create/store/createStore';
 import { ContinueWorking } from '../ContinueWorking/ContinueWorking';
@@ -55,6 +56,9 @@ export function HomePage(): ReactNode {
   const [jobMode, setJobMode] = useState<'voice' | 'picture' | 'film'>('voice');
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [filmBusy, setFilmBusy] = useState(false);
+  const [filmError, setFilmError] = useState<string | null>(null);
+  const [filmProgress, setFilmProgress] = useState<string | null>(null);
 
   const inspirationStatus = useHomeStore((s) => s.inspirationStatus);
   const inspirationItems = useHomeStore((s) => s.inspirationItems);
@@ -68,6 +72,7 @@ export function HomePage(): ReactNode {
   }, [loadRecentProjects, loadRecentAssets, loadInspirationItems]);
 
   const attachedVideo = referenceDrafts.find((ref) => ref.kind === 'video' && ref.sourcePath)?.sourcePath;
+  const attachedStill = referenceDrafts.find((ref) => ref.kind !== 'video');
 
   const startVoice = async (path?: string) => {
     setVoiceBusy(true);
@@ -89,6 +94,42 @@ export function HomePage(): ReactNode {
     }
   };
 
+  const startFilm = async () => {
+    const prompt = intentDraft.trim();
+    if (!prompt) {
+      setFilmError(t('home.job_film_need_prompt'));
+      return;
+    }
+    setFilmBusy(true);
+    setFilmError(null);
+    setFilmProgress(t('home.job_film_busy'));
+    try {
+      const film = await startPromptFilm({
+        prompt,
+        stillPath: attachedStill?.sourcePath,
+        stillDataUrl: attachedStill?.dataUrl,
+        untitled: t('projects.untitled'),
+        onProgress: (progress) => {
+          setFilmProgress(t('home.job_film_progress', {
+            current: progress.current,
+            total: progress.total,
+            title: progress.title,
+          }));
+        },
+      });
+      navigate(film.href);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message === 'NEED_PROMPT') setFilmError(t('home.job_film_need_prompt'));
+      else if (message === 'NEED_MODEL') setFilmError(t('home.job_film_need_model'));
+      else if (message === 'NO_STILL') setFilmError(t('home.job_film_need_still'));
+      else setFilmError(message);
+    } finally {
+      setFilmBusy(false);
+      setFilmProgress(null);
+    }
+  };
+
   const handleSubmit = () => {
     if (jobMode === 'voice' || isVoiceoverIntent(intentDraft)) {
       setJobMode('voice');
@@ -96,7 +137,7 @@ export function HomePage(): ReactNode {
       return;
     }
     if (jobMode === 'film') {
-      navigate('/projects');
+      void startFilm();
       return;
     }
     if (intentDraft.trim().length > 0) {
@@ -204,14 +245,32 @@ export function HomePage(): ReactNode {
         ) : null}
 
         {jobMode === 'film' ? (
-          <p className={styles.modeNote}>{t('home.job_film_body')}</p>
+          <div className={styles.voiceCard}>
+            <strong>{t('home.job_film')}</strong>
+            <p>{t('home.job_film_body')}</p>
+            <div className={styles.voiceActions}>
+              <button
+                type="button"
+                className={styles.voicePrimary}
+                disabled={filmBusy}
+                onClick={() => { void startFilm(); }}
+              >
+                {filmBusy ? t('home.job_film_busy') : t('home.job_film_make')}
+              </button>
+              <button type="button" className={styles.chip} onClick={() => navigate('/projects')}>
+                {t('home.job_film_open_projects')}
+              </button>
+            </div>
+            {filmProgress ? <p>{filmProgress}</p> : null}
+            {filmError ? <p className={styles.voiceError}>{filmError}</p> : null}
+          </div>
         ) : null}
 
         <IntentInput
           value={intentDraft}
           onChange={setIntentDraft}
           onSubmit={handleSubmit}
-          isDisabled={isCreating || voiceBusy}
+          isDisabled={isCreating || voiceBusy || filmBusy}
           placeholder={t(
             jobMode === 'voice'
               ? 'home.intent_placeholder_voice'

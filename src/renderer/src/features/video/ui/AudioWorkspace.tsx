@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import type { ReactNode } from 'react';
 
 import { useDirector } from './DirectorBoard';
@@ -13,16 +14,16 @@ export function AudioWorkspace(): ReactNode {
     <div>
       <section className={styles.voSection}>
         <div className={styles.voHead}>
-          <h3 className={styles.voTitle}>Аудио</h3>
+          <h3 className={styles.voTitle}>{tr('Аудио', 'Audio')}</h3>
         </div>
 
         <div className={styles.voPaceBox}>
-          <div className={styles.voHeardLabel}>Исходный звук видео</div>
-          <div className={styles.voPaceChips} role="group" aria-label="Исходный звук видео">
+          <div className={styles.voHeardLabel}>{tr('Исходный звук видео', 'Original video audio')}</div>
+          <div className={styles.voPaceChips} role="group" aria-label={tr('Исходный звук видео', 'Original video audio')}>
             {([
-              ['original', 'Оставить'],
-              ['duck', 'Приглушить'],
-              ['replace', 'Заменить'],
+              ['original', tr('Оставить', 'Keep')],
+              ['duck', tr('Приглушить', 'Lower')],
+              ['replace', tr('Заменить', 'Replace')],
             ] as const).map(([policy, label]) => (
               <button
                 key={policy}
@@ -38,21 +39,21 @@ export function AudioWorkspace(): ReactNode {
         </div>
 
         {!hasKnownLine ? <div className={styles.voPaceBox}>
-          <div className={styles.voHeardLabel}>Реплика на A1</div>
+          <div className={styles.voHeardLabel}>{tr('Реплика на A1', 'Line on A1')}</div>
           <textarea
             className={styles.voiceInput}
             value={d.voiceLine}
             onChange={(event) => d.setVoiceLine(event.target.value)}
-            placeholder="Введите реплику для озвучки"
+            placeholder={tr('Введите реплику для озвучки', 'Enter a line to voice')}
             disabled={busy || d.voiceRecording}
             rows={3}
           />
           <div className={styles.toolRow}>
             <button type="button" className={styles.toolBtn} onClick={d.toggleVoiceRecord} disabled={busy}>
-              {d.voiceRecording ? 'Остановить запись' : 'Записать голос'}
+              {d.voiceRecording ? tr('Остановить запись', 'Stop recording') : tr('Записать голос', 'Record voice')}
             </button>
             <button type="button" className={styles.toolBtn} onClick={d.pickAudio} disabled={busy}>
-              Добавить аудиофайл
+              {tr('Добавить аудиофайл', 'Add audio file')}
             </button>
             <button
               type="button"
@@ -60,7 +61,7 @@ export function AudioWorkspace(): ReactNode {
               onClick={d.generateVoiceover}
               disabled={busy || !d.voiceLine.trim() || !d.ttsReady}
             >
-              Озвучить моим голосом
+              {tr('Озвучить моим голосом', 'Voice in my voice')}
             </button>
           </div>
           {d.voiceError ? <p className={styles.voiceError}>{d.voiceError}</p> : null}
