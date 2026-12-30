@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { formatBytes } from '../../../shared/lib/formatBytes';
 import styles from './StudioPage.module.css';
 import { CATALOG_ENGINES, ENGINE_FAMILIES, type EngineFamily } from '../model/engineCatalog';
-import { safeStudioFrom, studioReturnLabelKey } from '../model/studioReturn';
+import { STUDIO_TABS, safeStudioFrom, studioReturnLabelKey, studioTab, type StudioTab } from '../model/studioReturn';
 import { DownloadProgress, type DownloadProgressState } from './DownloadProgress';
 import { StudioResources, type LoadedResident } from './StudioResources';
 import { IntelligencePanel } from './IntelligencePanel';
@@ -59,6 +59,13 @@ export function StudioPage(): ReactNode {
   const [searchParams, setSearchParams] = useSearchParams();
   const family: EngineFamily = isFamily(searchParams.get('family')) ? searchParams.get('family') as EngineFamily : 'image';
   const returnTo = safeStudioFrom(searchParams.get('from'));
+  const tab = studioTab(searchParams);
+  const openTab = (id: StudioTab, nextFamily: EngineFamily = family) => {
+    const next = new URLSearchParams({ tab: id });
+    if (nextFamily !== 'image') next.set('family', nextFamily);
+    if (returnTo) next.set('from', returnTo);
+    setSearchParams(next);
+  };
   const [models, setModels] = useState<Model[]>([]);
   const [downloadProgress, setDownloadProgress] = useState<Record<string, DownloadProgressState>>({});
   const [diskUsage, setDiskUsage] = useState<Record<string, number>>({});
@@ -584,6 +591,20 @@ export function StudioPage(): ReactNode {
     );
   };
 
+  const resourcesPanel = resources ? (
+    <StudioResources
+      ramTotal={resources.ramTotal}
+      ramFree={resources.ramFree}
+      diskTotal={resources.diskTotal}
+      diskFree={resources.diskFree}
+      loaded={residents}
+      unloadingKey={unloadingId}
+      jobActive={jobActive}
+      onUnload={(key) => { void handleUnload(key); }}
+      onUnloadAll={() => { void handleUnloadAll(); }}
+    />
+  ) : null;
+
   return (
     <div className={styles.container}>
       {swapConfirm ? (
@@ -619,6 +640,7 @@ export function StudioPage(): ReactNode {
       ) : null}
       <header className={styles.header}>
         <h1 className={styles.title}>{t('studio.title')}</h1>
+        <p className={styles.lead}>{t('studio.lead')}</p>
       </header>
       {returnTo ? (
         <Link className={styles.returnBar} to={returnTo}>
@@ -626,23 +648,35 @@ export function StudioPage(): ReactNode {
         </Link>
       ) : null}
 
-      <p className={styles.lead}>{t('studio.lead')}</p>
-      <IntelligencePanel />
-      <CloudComputePanel />
+      <nav className={styles.tabs} aria-label={t('studio.title')}>
+        {STUDIO_TABS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={styles.tab}
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => openTab(id)}
+          >
+            {t(`resources.tab_${id}`)}
+          </button>
+        ))}
+      </nav>
 
-      {resources ? (
-        <StudioResources
-          ramTotal={resources.ramTotal}
-          ramFree={resources.ramFree}
-          diskTotal={resources.diskTotal}
-          diskFree={resources.diskFree}
-          loaded={residents}
-          unloadingKey={unloadingId}
-          jobActive={jobActive}
-          onUnload={(key) => { void handleUnload(key); }}
-          onUnloadAll={() => { void handleUnloadAll(); }}
-        />
+      {tab === 'overview' ? (
+        <>
+          <IntelligencePanel>
+            <CloudComputePanel view="overview" onOpenCloud={() => openTab('cloud')} />
+          </IntelligencePanel>
+          {resourcesPanel}
+          {unloadError ? <p className={styles.unloadError}>{unloadError}</p> : null}
+        </>
       ) : null}
+
+      <CloudComputePanel view={tab === 'cloud' ? 'cloud' : 'hidden'} />
+
+      {tab === 'models' ? (
+      <>
+      {resourcesPanel}
 
       <div className={styles.pills}>
         {ENGINE_FAMILIES.map((id) => (
@@ -651,12 +685,7 @@ export function StudioPage(): ReactNode {
             type="button"
             className={styles.pill}
             data-on={family === id}
-            onClick={() => {
-              const next = new URLSearchParams();
-              if (id !== 'image') next.set('family', id);
-              if (returnTo) next.set('from', returnTo);
-              setSearchParams(next);
-            }}
+            onClick={() => openTab('models', id)}
           >
             {t(`studio.family_${id}`)}
           </button>
@@ -1251,6 +1280,8 @@ export function StudioPage(): ReactNode {
           </div>
         </>
       )}
+      </>
+      ) : null}
     </div>
   );
 }

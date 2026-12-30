@@ -559,10 +559,18 @@ interface Window {
       error?: string;
       hardware?: {
         identity?: { cpu?: string | null; gpu?: string | null; os?: string; arch?: string };
+        cpu?: { physical_cores?: number | null; logical_cores?: number | null };
         memory?: { kind?: string; total_gb?: number; unified_bytes?: number | null; vram_bytes?: number | null };
         backends?: Record<string, { available?: boolean }>;
       };
-      runtime?: { pressure?: string; available_bytes?: number; mlx?: { kind?: string; reason?: string } };
+      runtime?: {
+        pressure?: string;
+        available_bytes?: number;
+        total_bytes?: number;
+        cpu_percent?: number | null;
+        mlx?: { kind?: string; reason?: string };
+      };
+      registry?: { models?: import('./features/studio/model/modelReadiness').RegistryModel[] };
       selection?: {
         image_to_video?: { model_id?: string | null; reason?: string; quality_basis?: string };
         lip_sync?: { model_id?: string | null; reason?: string; quality_basis?: string };

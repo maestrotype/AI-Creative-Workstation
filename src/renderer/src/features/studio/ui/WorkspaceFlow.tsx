@@ -10,9 +10,11 @@ type FlowKind = 'create' | 'video' | 'threed' | 'assets' | 'projects';
 
 interface WorkspaceFlowProps {
   kind: FlowKind;
+  /** Hide the long explainer; keep shortcut links only. */
+  compact?: boolean;
 }
 
-export function WorkspaceFlow({ kind }: WorkspaceFlowProps): ReactNode {
+export function WorkspaceFlow({ kind, compact = false }: WorkspaceFlowProps): ReactNode {
   const { t } = useTranslation();
   const [imageEngine, setImageEngine] = useState<string | null>(null);
 
@@ -72,10 +74,14 @@ export function WorkspaceFlow({ kind }: WorkspaceFlowProps): ReactNode {
   }[kind];
 
   return (
-    <section className={styles.flow}>
-      <p className={styles.uses}>
-        {t(`flow.${kind}.uses`, { engine: imageEngine ?? t('flow.no_image_engine') })}
-      </p>
+    <section className={styles.flow} data-compact={compact || undefined}>
+      {!compact ? (
+        <p className={styles.uses}>
+          {t(`flow.${kind}.uses`, { engine: imageEngine ?? t('flow.no_image_engine') })}
+        </p>
+      ) : (
+        <span className={styles.eyebrow}>{t('flow.related')}</span>
+      )}
       <div className={styles.links}>
         {links.map((link) => (
           <Link key={link.to} className={styles.link} to={link.to}>

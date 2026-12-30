@@ -8,6 +8,20 @@
   border-radius: var(--radius-xl);
 }
 
+.flow[data-compact='true'] {
+  padding: var(--space-3) var(--space-4);
+  background: transparent;
+  border-style: dashed;
+}
+
+.eyebrow {
+  color: var(--color-text-secondary);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
 .uses {
   margin: 0;
   color: var(--color-text-secondary);

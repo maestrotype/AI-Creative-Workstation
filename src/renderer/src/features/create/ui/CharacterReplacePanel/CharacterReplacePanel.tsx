@@ -22,6 +22,7 @@ interface CharacterReplacePanelProps {
   sourceVideoPath: string;
   characterImagePath: string;
   onPickVideo: () => void;
+  onYoutubeVideo: (path: string) => void;
   onPickCharacter: () => void;
   resolution: string;
   onResolutionChange: (value: string) => void;
@@ -40,6 +41,7 @@ export function CharacterReplacePanel({
   sourceVideoPath,
   characterImagePath,
   onPickVideo,
+  onYoutubeVideo,
   onPickCharacter,
   resolution,
   onResolutionChange,
@@ -53,6 +55,31 @@ export function CharacterReplacePanel({
 }: CharacterReplacePanelProps): ReactNode {
   const { t } = useTranslation();
   const [status, setStatus] = useState<AnimateStatus | null>(null);
+  const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [youtubeBusy, setYoutubeBusy] = useState(false);
+  const [youtubeError, setYoutubeError] = useState<string | null>(null);
+
+  const grabYoutube = async () => {
+    const page = youtubeUrl.trim();
+    if (!page || !window.api?.downloadYoutube) {
+      setYoutubeError(t('create.replace_youtube_restart'));
+      return;
+    }
+    setYoutubeBusy(true);
+    setYoutubeError(null);
+    try {
+      const saved = await window.api.downloadYoutube({ url: page, kind: 'video' });
+      onYoutubeVideo(saved.path);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const msg = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim();
+      if (/YT_DLP_MISSING/i.test(msg)) setYoutubeError(t('create.replace_youtube_missing'));
+      else if (/FFMPEG_MISSING/i.test(msg)) setYoutubeError(t('create.replace_youtube_ffmpeg'));
+      else setYoutubeError(msg);
+    } finally {
+      setYoutubeBusy(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -85,6 +112,25 @@ export function CharacterReplacePanel({
           <button type="button" className={styles.pick} onClick={onPickVideo}>
             {t('create.replace_pick_video')}
           </button>
+          <form
+            className={styles.youtube}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void grabYoutube();
+            }}
+          >
+            <input
+              className={styles.youtubeInput}
+              value={youtubeUrl}
+              placeholder={t('create.replace_youtube_url')}
+              disabled={youtubeBusy}
+              onChange={(event) => setYoutubeUrl(event.target.value)}
+            />
+            <button type="submit" className={styles.pick} disabled={youtubeBusy || !youtubeUrl.trim()}>
+              {youtubeBusy ? t('create.replace_youtube_busy') : t('create.replace_youtube_go')}
+            </button>
+          </form>
+          {youtubeError ? <p className={styles.error}>{youtubeError}</p> : null}
         </div>
         <div className={styles.card}>
           <p className={styles.cardTitle}>{t('create.replace_character_image')}</p>

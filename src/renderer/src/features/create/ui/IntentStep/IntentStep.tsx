@@ -14,6 +14,7 @@ import { KreaVideoPanel } from '../KreaVideoPanel/KreaVideoPanel';
 import { CharacterReplacePanel } from '../CharacterReplacePanel/CharacterReplacePanel';
 import { AUTO_MODEL_ID } from '@shared/model-auto-select';
 import { useHardwareAdvice } from '../../../studio/model/useHardwareAdvice';
+import { autoModelSummary } from '../../model/autoModelSummary';
 import styles from './IntentStep.module.css';
 
 const FORMATS: GenerationFormat[] = ['square', 'portrait', 'wide'];
@@ -69,6 +70,8 @@ export function IntentStep(): ReactNode {
   const [engineRestarting, setEngineRestarting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const hardwareAdvice = useHardwareAdvice();
+  const autoImage = autoModelSummary(hardwareAdvice.state?.advice?.image, t);
+  const autoVideo = autoModelSummary(hardwareAdvice.state?.advice?.video, t);
 
   const refreshEngine = async () => {
     if (!window.api?.getEngineStatus) {
@@ -258,43 +261,23 @@ export function IntentStep(): ReactNode {
           </button>
         </div>
       ) : null}
-      <h2 className={styles.title}>{t(titleKey)}</h2>
-      <p className={styles.lead}>{t(leadKey)}</p>
-      <WorkspaceFlow kind="create" />
+      <header className={styles.hero}>
+        <span className={styles.eyebrow}>{t('nav.create')}</span>
+        <h2 className={styles.title}>{t(titleKey)}</h2>
+        <p className={styles.lead}>{t(leadKey)}</p>
+      </header>
 
-      <div className={styles.jobRow}>
-        <button
-          type="button"
-          className={styles.jobBtn}
-          data-checked={medium === 'image'}
-          onClick={() => handleMedium('image')}
-        >
-          {t('create.medium_image')}
-        </button>
-        <button
-          type="button"
-          className={styles.jobBtn}
-          data-checked={medium === 'video'}
-          onClick={() => handleMedium('video')}
-        >
-          {t('create.medium_video')}
-        </button>
-        <button
-          type="button"
-          className={styles.jobBtn}
-          data-checked={medium === 'animate'}
-          onClick={() => handleMedium('animate')}
-        >
-          {t('create.medium_animate')}
-        </button>
-        <button
-          type="button"
-          className={styles.jobBtn}
-          data-checked={medium === 'replace'}
-          onClick={() => handleMedium('replace')}
-        >
-          {t('create.medium_replace')}
-        </button>
+      <div className={styles.segmented} role="group" aria-label={t('create.medium_group')}>
+        {(['image', 'video', 'animate', 'replace'] as const).map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={medium === item}
+            onClick={() => handleMedium(item)}
+          >
+            {t(`create.medium_${item}`)}
+          </button>
+        ))}
       </div>
 
       {medium === 'replace' ? (
@@ -311,6 +294,14 @@ export function IntentStep(): ReactNode {
               const sec = await window.api?.probeMediaDuration?.(path);
               setSourceDurationSec(typeof sec === 'number' && sec > 0 ? sec : null);
             });
+          }}
+          onYoutubeVideo={(path) => {
+            void (async () => {
+              await window.api?.rememberDroppedMedia?.(path);
+              setSourceVideoPath(path);
+              const sec = await window.api?.probeMediaDuration?.(path);
+              setSourceDurationSec(typeof sec === 'number' && sec > 0 ? sec : null);
+            })();
           }}
           onPickCharacter={() => {
             void window.api?.pickImage?.().then(async (path) => {
@@ -354,14 +345,14 @@ export function IntentStep(): ReactNode {
       ) : (
         <>
           {medium === 'image' ? (
-            <>
-              <div className={styles.jobRow}>
+            <div className={styles.subtype}>
+              <div className={styles.chips} role="group" aria-label={t('create.job_group')}>
                 {JOBS.map((item) => (
                   <button
                     key={item}
                     type="button"
-                    className={styles.jobBtn}
-                    data-checked={job === item}
+                    className={styles.chip}
+                    aria-pressed={job === item}
                     onClick={() => handleJob(item)}
                   >
                     {t(`create.job_${item}`)}
@@ -375,7 +366,7 @@ export function IntentStep(): ReactNode {
                   ? ` ${t('create.job_lead_video_ref')}`
                   : ''}
               </p>
-            </>
+            </div>
           ) : (
             <p className={styles.jobLead}>
               {t('create.job_lead_animate')}
@@ -383,6 +374,7 @@ export function IntentStep(): ReactNode {
             </p>
           )}
 
+          <section className={styles.composer}>
           <IntentInput
             value={prompt}
             onChange={setPrompt}
@@ -403,7 +395,15 @@ export function IntentStep(): ReactNode {
 
           <div className={styles.options}>
             <div className={styles.field}>
-              <span className={styles.label}>{t('create.model')}</span>
+              <div className={styles.fieldHead}>
+                <span className={styles.label}>{t('create.model')}</span>
+                {medium === 'image' && activeModelId === AUTO_MODEL_ID && autoImage ? (
+                  <span className={styles.pickBadge}>{autoImage}</span>
+                ) : null}
+                {medium !== 'image' && activeModelId === AUTO_MODEL_ID && autoVideo ? (
+                  <span className={styles.pickBadge}>{autoVideo}</span>
+                ) : null}
+              </div>
               {medium === 'image' ? (
                 <>
                   <select
@@ -411,14 +411,11 @@ export function IntentStep(): ReactNode {
                     value={activeModelId || AUTO_MODEL_ID}
                     onChange={(e) => { void handleModelChange(e.target.value); }}
                   >
-                    <option value={AUTO_MODEL_ID}>{t('compute.auto_model')}</option>
+                    <option value={AUTO_MODEL_ID}>{t('create.auto_model')}</option>
                     {readyModels.map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </select>
-                  {activeModelId === AUTO_MODEL_ID && hardwareAdvice.autoHint('image') ? (
-                    <p className={styles.hint}>{hardwareAdvice.autoHint('image')}</p>
-                  ) : null}
                 </>
               ) : (
                 <>
@@ -500,6 +497,9 @@ export function IntentStep(): ReactNode {
               </button>
             </div>
           </div>
+          </section>
+
+          <WorkspaceFlow kind="create" compact />
         </>
       )}
     </div>
