@@ -13,6 +13,7 @@ import {
 } from '../../model/videoCapability';
 import { AUTO_MODEL_ID } from '@shared/model-auto-select';
 import { useHardwareAdvice } from '../../../studio/model/useHardwareAdvice';
+import { autoModelSummary } from '../../model/autoModelSummary';
 import styles from './ModelPicker.module.css';
 
 /* ─── Types ─────────────────────────────────────────────────────────── */
@@ -64,12 +65,13 @@ export function ModelPickerTrigger({ activeModelId, readyModelIds, onOpen }: Mod
   const hardwareAdvice = useHardwareAdvice();
 
   if (activeModelId === AUTO_MODEL_ID) {
+    const line = autoModelSummary(hardwareAdvice.state?.advice?.video, t);
     return (
       <button type="button" className={styles.trigger} onClick={onOpen}>
         <span className={styles.triggerIcon}>✨</span>
         <span className={styles.triggerBody}>
-          <span className={styles.triggerName}>{t('compute.auto_model')}</span>
-          <span className={styles.triggerDetail}>{hardwareAdvice.autoHint('video')}</span>
+          <span className={styles.triggerName}>{t('create.auto_model')}</span>
+          {line ? <span className={styles.triggerDetail}>{line}</span> : null}
         </span>
         <span className={styles.triggerChevron}>▾</span>
       </button>

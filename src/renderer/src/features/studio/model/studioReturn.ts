@@ -27,3 +27,13 @@ export function studioReturnLabelKey(from: string): string {
   if (from.startsWith('/projects')) return 'studio.back_to_projects';
   return 'studio.back_to_work';
 }
+
+export const STUDIO_TABS = ['overview', 'cloud', 'models'] as const;
+export type StudioTab = typeof STUDIO_TABS[number];
+
+/** Links from other workflows open the model library; the sidebar opens the overview. */
+export function studioTab(params: URLSearchParams): StudioTab {
+  const tab = params.get('tab') as StudioTab | null;
+  if (tab && STUDIO_TABS.includes(tab)) return tab;
+  return params.has('family') || params.has('from') ? 'models' : 'overview';
+}

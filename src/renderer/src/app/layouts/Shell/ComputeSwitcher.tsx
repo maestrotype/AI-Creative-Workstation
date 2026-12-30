@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { formatUsd } from '@shared/compute-providers.config';
+import { formatHardwareLabel, type HardwarePassport } from '@shared/hardware-detect';
 import styles from './ComputeSwitcher.module.css';
 
 type ComputeState = Awaited<ReturnType<NonNullable<Window['api']>['getComputeState']>>;
@@ -44,7 +45,7 @@ export function ComputeSwitcher(): ReactNode {
 
   if (!state) return null;
   const active = state.profiles.find((profile) => profile.id === state.activeProfileId) || state.profiles[0];
-  const hardwareLabel = state.hardware?.label
+  const hardwareLabel = (state.hardware ? formatHardwareLabel(state.hardware as HardwarePassport) : '')
     || (active?.local ? t('compute.local_short') : active?.shortName);
   const billing = state.billing;
   const account = billing?.account;
@@ -87,14 +88,14 @@ export function ComputeSwitcher(): ReactNode {
       </div>
       {cloudActive ? (
         !billing?.billingKeySet || account?.status === 'unregistered' || account?.status === 'invalid_key' ? (
-          <Link className={styles.badge} data-tone="warn" to="/studio">
+          <Link className={styles.badge} data-tone="warn" to="/studio?tab=cloud">
             {t('compute.connect_cloud')}
           </Link>
         ) : (
           <Link
             className={styles.badge}
             data-tone={low ? 'low' : 'ok'}
-            to="/studio"
+            to="/studio?tab=cloud"
             title={account?.detail}
           >
             {low
