@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -207,9 +208,9 @@ export function VideoPipelineShell({ active = true }: { active?: boolean }): Rea
           <section className={s.timelineCard}>
             <div className={s.timelineCardHeader}>
               <div>
-                <h4 className={s.timelineCardTitle}>🎛 Монтажная шкала и аудио-микшер</h4>
+                <h4 className={s.timelineCardTitle}>{tr('🎛 Монтажная шкала и аудио-микшер', '🎛 Timeline and audio mixer')}</h4>
                 <p className={s.timelineCardSub}>
-                  Многодорожечная шкала проекта: видео (V1/V2), звук (A1/A2) и подсказки (C1). Кнопка «Отделить звук» извлекает аудиодорожку.
+                  {tr('Многодорожечная шкала проекта: видео (V1/V2), звук (A1/A2) и подсказки (C1). Кнопка «Отделить звук» извлекает аудиодорожку.', 'Multitrack project timeline: video (V1/V2), audio (A1/A2) and callouts (C1). “Detach audio” extracts the audio track.')}
                 </p>
               </div>
             </div>
@@ -479,17 +480,17 @@ function StageBrief(): ReactNode {
           onChange={(e) => d.setScriptModel(e.target.value)}
           disabled={busy}
         >
-          <option value="auto">✨ Авто (Оптимально для текущего железа)</option>
+          <option value="auto">{tr('✨ Авто (Оптимально для текущего железа)', '✨ Auto (best for this hardware)')}</option>
           <option value="qwen2.5:32b">Qwen 2.5 32B</option>
           <option value="qwen2.5:14b">Qwen 2.5 14B</option>
-          <option value="qwen2.5:7b">Qwen 2.5 7B (Быстрая)</option>
+          <option value="qwen2.5:7b">{tr('Qwen 2.5 7B (Быстрая)', 'Qwen 2.5 7B (fast)')}</option>
         </select>
         <button
           type="button"
           className={vp.toolBtn}
           onClick={d.loadMarketplacePack}
           disabled={busy}
-          title="Загрузить готовый сценарий трейлера с 8 блоками и таймкодами"
+          title={tr('Загрузить готовый сценарий трейлера с 8 блоками и таймкодами', 'Load a ready trailer script with 8 timed blocks')}
         >
           ⚡ {d.t('video.pipe_load_marketplace_pack')}
         </button>

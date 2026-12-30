@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -86,7 +87,7 @@ export function VoiceoverSection(): ReactNode {
             {d.scriptBusy || d.voiceoverBusy || d.voiceoverApplyBusy
               ? d.t('video.vo_dub_busy')
               : knownLine
-                ? 'Озвучить реплику моим голосом'
+                ? tr('Озвучить реплику моим голосом', 'Voice this line in my voice')
                 : d.t('video.vo_dub_mine')}
           </button>
         ) : (
@@ -123,7 +124,7 @@ export function VoiceoverSection(): ReactNode {
                   disabled={busy}
                   onClick={() => setTargetSec(sec)}
                 >
-                  {Number.isInteger(sec) ? `${sec}с` : `${sec.toFixed(1)}с`}
+                  {Number.isInteger(sec) ? tr(`${sec}с`, `${sec}s`) : tr(`${sec.toFixed(1)}с`, `${sec.toFixed(1)}s`)}
                 </button>
               ))}
             </div>
@@ -299,7 +300,7 @@ export function VoiceoverSection(): ReactNode {
                     {(seg.text || seg.text_en || '').trim()}
                     {seg.speech_sec != null ? (
                       <span className={styles.ts}>
-                        {` · ${seg.speech_sec.toFixed(1)}с`}
+                        {tr(` · ${seg.speech_sec.toFixed(1)}с`, ` · ${seg.speech_sec.toFixed(1)}s`)}
                       </span>
                     ) : null}
                   </li>

@@ -1,3 +1,4 @@
+import { computeProfileName, tr } from '../shared/ui-language';
 /**
  * Routes generation jobs to the local sidecar or a rented GPU endpoint,
  * then records duration and rental cost.
@@ -218,7 +219,7 @@ export class ComputeRouterService {
         sidecar: ready.ok,
         comfy: false,
         llm: await this.probe(`${profile.llmEndpoint}/api/tags`),
-        detail: ready.ok ? 'Локальный движок отвечает' : (ready.error || 'Локальный sidecar недоступен'),
+        detail: ready.ok ? tr('Локальный движок отвечает', 'Local engine is responding') : (ready.error || tr('Локальный sidecar недоступен', 'Local sidecar is unavailable')),
       };
       this.lastPing = result;
       return result;
@@ -276,10 +277,10 @@ export class ComputeRouterService {
       vramGb,
       cudaVersion,
       detail: ok
-        ? `Связь есть: ${bits.join(', ')}${gpuName ? ` · ${gpuName}` : ''}`
+        ? tr(`Связь есть: ${bits.join(', ')}${gpuName ? ` · ${gpuName}` : ''}`, `Connected: ${bits.join(', ')}${gpuName ? ` · ${gpuName}` : ''}`)
         : (sidecarUrl || comfyUrl || llmUrl
-          ? 'Эндпоинт не отвечает. Проверьте URL, ключ и что сервер запущен.'
-          : 'Сначала укажите Endpoint URL в Студии.'),
+          ? tr('Эндпоинт не отвечает. Проверьте URL, ключ и что сервер запущен.', 'The endpoint is not responding. Check the URL, the key, and that the server is running.')
+          : tr('Сначала укажите Endpoint URL в Студии.', 'Set the Endpoint URL in Studio first.')),
     };
     this.lastPing = result;
     return result;
@@ -430,14 +431,14 @@ export class ComputeRouterService {
     const endpoint = normalizeUrl(profile.endpoint);
     if (!endpoint) {
       throw new Error(
-        `COMPUTE_ENDPOINT_MISSING: Укажите sidecar URL для ${profile.name} в Студии → Модели и ресурсы.`,
+        tr(`COMPUTE_ENDPOINT_MISSING: Укажите sidecar URL для ${profile.name} в Студии → Модели и ресурсы.`, `COMPUTE_ENDPOINT_MISSING: Set the sidecar URL for ${computeProfileName(profile.name)} in Models & Resources.`),
       );
     }
     const ping = await this.ping(profile.id);
     if (!ping.sidecar) {
       throw new Error(
         ping.comfy
-          ? `На ${profile.shortName} отвечает ComfyUI, но генерация приложения идёт через sidecar (:57291). Запустите sidecar на арендованной машине.`
+          ? tr(`На ${profile.shortName} отвечает ComfyUI, но генерация приложения идёт через sidecar (:57291). Запустите sidecar на арендованной машине.`, `ComfyUI responds on ${profile.shortName}, but generation runs through the sidecar (:57291). Start the sidecar on the rented machine.`)
           : `COMPUTE_UNREACHABLE: ${ping.detail}`,
       );
     }
@@ -482,7 +483,7 @@ export class ComputeRouterService {
       signal: AbortSignal.timeout(5 * 60 * 1000),
     });
     if (!res.ok) {
-      throw new Error(`Не удалось скачать результат с ${profile.shortName}: HTTP ${res.status}`);
+      throw new Error(tr(`Не удалось скачать результат с ${profile.shortName}: HTTP ${res.status}`, `Could not download the result from ${profile.shortName}: HTTP ${res.status}`));
     }
     const bytes = Buffer.from(await res.arrayBuffer());
     const dir = localOutputDir(kind);

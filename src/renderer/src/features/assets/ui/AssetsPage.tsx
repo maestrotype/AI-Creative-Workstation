@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -80,7 +81,7 @@ function startAudioRecorder(stream: MediaStream): MediaRecorder {
 function formatElapsed(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
-  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s} с`;
+  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : tr(`${s} с`, `${s}s`);
 }
 
 function VoiceProgressPanel({ job, t }: { job: VoiceJob; t: (key: string, opts?: Record<string, string | number>) => string }) {

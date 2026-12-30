@@ -1,3 +1,4 @@
+import { assemblyDisplayText, projectDisplayName, tr } from '../../../../../shared/ui-language';
 import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -54,7 +55,7 @@ export function FilmWorkspace({
 }): ReactNode {
   const { t } = useTranslation();
   const d = useDirector();
-  const filmName = d.projectScope?.name?.trim() || t('projects.untitled');
+  const filmName = projectDisplayName(d.projectScope?.name?.trim() || t('projects.untitled'));
   const productThumb = d.productStillPath ? toAssetUrl(d.productStillPath) : null;
 
   const [frameH, setFrameH] = useState(360);
@@ -212,7 +213,7 @@ export function FilmWorkspace({
                 : d.productStillPath
                   ? t('video.dub_product_sub')
                   : t('video.dub_edit_sub')}
-              {d.assemblyRationale ? ` · ${d.assemblyRationale}` : ''}
+              {d.assemblyRationale ? ` · ${assemblyDisplayText(d.assemblyRationale)}` : ''}
             </span>
           </div>
         </div>
@@ -354,7 +355,7 @@ export function FilmWorkspace({
                   )) ?? d.clips.find((item) => item.track === 'v1');
                   const bin = clip?.binId ? d.bins.find((item) => item.id === clip.binId) : null;
                   if (!bin || bin.kind !== 'video' || !bin.path) return null;
-                  return { path: bin.path, name: clip?.label || bin.name || 'Клип' };
+                  return { path: bin.path, name: clip?.label || bin.name || tr('Клип', 'Clip') };
                 })()}
                 onProduced={(path) => {
                   const clip = d.clips.find((item) => (
@@ -374,7 +375,7 @@ export function FilmWorkspace({
           onPointerDown={onColumnPointerDown('media')}
           role="separator"
           aria-orientation="vertical"
-          title="Потяните, чтобы изменить ширину левой колонки"
+          title={tr('Потяните, чтобы изменить ширину левой колонки', 'Drag to resize the left panel')}
         />
         <section className={s.preview} data-preview>
           <DirectorResultPane
@@ -387,7 +388,7 @@ export function FilmWorkspace({
           onPointerDown={onColumnPointerDown('inspector')}
           role="separator"
           aria-orientation="vertical"
-          title="Потяните, чтобы изменить ширину правой колонки"
+          title={tr('Потяните, чтобы изменить ширину правой колонки', 'Drag to resize the right panel')}
         />
         <aside className={s.inspector}>
           <div className={s.panelTabs} role="tablist" aria-label="Inspector">
@@ -395,7 +396,7 @@ export function FilmWorkspace({
               {d.selectedCallout ? t('video.inspector_hint') : d.selectedClip ? t('video.inspector_clip') : t('video.inspector_film')}
             </button>
             <button type="button" role="tab" data-on={inspectorTab === 'audio' || undefined} aria-selected={inspectorTab === 'audio'} onClick={openVoiceover}>
-              Аудио
+              {tr('Аудио', 'Audio')}
             </button>
           </div>
           <div className={s.panelContent}>
@@ -407,7 +408,7 @@ export function FilmWorkspace({
       <div
         className={s.splitHandle}
         onPointerDown={onSplitPointerDown}
-        title="Потяните, чтобы изменить высоту превью и таймлайна. Двойной щелчок — подогнать автоматически."
+        title={tr('Потяните, чтобы изменить высоту превью и таймлайна. Двойной щелчок — подогнать автоматически.', 'Drag to resize the preview and timeline. Double-click to fit automatically.')}
         onDoubleClick={() => setFrameOverride(null)}
         role="separator"
         aria-orientation="horizontal"

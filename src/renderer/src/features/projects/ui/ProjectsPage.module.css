@@ -887,3 +887,9 @@ button.startOption:hover:not(:disabled) {
   font-size: var(--text-caption);
   font-weight: 500;
 }
+
+.renameInput {
+  flex: 1 1 100%;
+  min-width: 0;
+  width: 100%;
+}

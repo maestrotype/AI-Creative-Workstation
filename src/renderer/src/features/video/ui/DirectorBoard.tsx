@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -1536,7 +1537,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       )));
       setSelectedBin(nextBin.id);
     } catch (err) {
-      setVoiceError(ipcMessage(err, 'Не удалось улучшить аудио'));
+      setVoiceError(ipcMessage(err, tr('Не удалось улучшить аудио', 'Could not enhance the audio')));
     } finally {
       setVoiceBusy(false);
     }
@@ -2193,7 +2194,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     setVoiceoverProgress({
       stage: 'starting',
       percent: 4,
-      detail: 'Готовлю ролик к разбору…',
+      detail: tr('Готовлю ролик к разбору…', 'Preparing the video for review…'),
     });
     let src: { path: string; binId: string | null; name?: string } | null = null;
     if (v1ChapterSpans(clipsRef.current, binsRef.current).length > 1) {
@@ -2422,7 +2423,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     setVoiceoverProgress({
       stage: 'script',
       percent: 45,
-      detail: `Проверяю ${tiled.length} реплик: длина под кадр, повторы, обрывы, соответствие экрану…`,
+      detail: tr(`Проверяю ${tiled.length} реплик: длина под кадр, повторы, обрывы, соответствие экрану…`, `Checking ${tiled.length} lines for timing, repetition, cut-offs, and on-screen match…`),
     });
     try {
       const reviewed = await review({
@@ -2442,10 +2443,10 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       setVoiceoverProgress({
         stage: 'script',
         percent: 52,
-        detail: `Проверка: переписано ${rewritten.length}, редактор нашёл ${flagged.length}, осталось с замечаниями ${remaining.length}.`,
+        detail: tr(`Проверка: переписано ${rewritten.length}, редактор нашёл ${flagged.length}, осталось с замечаниями ${remaining.length}.`, `Review: ${rewritten.length} rewritten, ${flagged.length} flagged by the editor, ${remaining.length} still have issues.`),
       });
       if (remaining.length) {
-        reviewNoteRef.current = `Проверка текста: у ${remaining.length} реплик есть замечания — они отмечены в карточках.`;
+        reviewNoteRef.current = tr(`Проверка текста: у ${remaining.length} реплик есть замечания — они отмечены в карточках.`, `Script review: ${remaining.length} lines have issues, marked on their cards.`);
       }
       return back(
         tiled,
@@ -2453,7 +2454,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         new Map(remaining.map((item) => [item.index, item.issues])),
       );
     } catch (err) {
-      reviewNoteRef.current = ipcMessage(err, 'Проверка текста не выполнилась, озвучено без неё.');
+      reviewNoteRef.current = ipcMessage(err, tr('Проверка текста не выполнилась, озвучено без неё.', 'Script review failed, so the voiceover was made without it.'));
       const plain = coverPictureGaps(
         tileScriptToPicture(spoken, pictureEnd, { split: true }),
         pictureEnd,
@@ -2476,7 +2477,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     setVoiceoverProgress({
       stage: 'voice',
       percent: 55,
-      detail: 'Те же слова. Говорю выбранным голосом…',
+      detail: tr('Те же слова. Говорю выбранным голосом…', 'Same words. Speaking in the chosen voice…'),
     });
     await applyScriptVoiceover();
   };
@@ -2509,7 +2510,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       setVoiceoverProgress({
         stage: 'script',
         percent: 20,
-        detail: 'Беру речь, которая уже есть в ролике…',
+        detail: tr('Беру речь, которая уже есть в ролике…', 'Taking the speech already in the video…'),
       });
       try {
         await commitHeardScript(heard, heard.meta.language === 'en' ? 'en' : narrationLang);
@@ -2532,7 +2533,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     setVoiceoverProgress({
       stage: 'script',
       percent: 18,
-      detail: 'Читаю надписи на кадрах и пишу реплики…',
+      detail: tr('Читаю надписи на кадрах и пишу реплики…', 'Reading on-screen text and writing lines…'),
     });
     try {
       const result = await window.api.generateScript({
@@ -2571,7 +2572,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       setVoiceoverProgress({
         stage: 'voice',
         percent: 55,
-        detail: 'Сценарий записан. Старая дорожка снята, озвучиваю эту версию…',
+        detail: tr('Сценарий записан. Старая дорожка снята, озвучиваю эту версию…', 'Script saved. Old track removed, voicing this version…'),
       });
       await applyScriptVoiceover();
     } catch (err) {
@@ -2722,7 +2723,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         id: newId('bin'),
         kind: 'video',
         path: remembered,
-        name: `${fileName(masterPath).replace(/\.[^.]+$/, '')} · ${nextDur.toFixed(0)}с`,
+        name: tr(`${fileName(masterPath).replace(/\.[^.]+$/, '')} · ${nextDur.toFixed(0)}с`, `${fileName(masterPath).replace(/\.[^.]+$/, '')} · ${nextDur.toFixed(0)}s`),
         durationSec: nextDur,
         inSec: 0,
         outSec: nextDur,
@@ -2933,7 +2934,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         setVoiceoverApplyProgress({
           current: 0,
           total: 1,
-          detail: 'Закрываю простой в начале картинки и дыры на шкале…',
+          detail: tr('Закрываю простой в начале картинки и дыры на шкале…', 'Closing idle time at the start and gaps on the timeline…'),
         });
         workingScript = await polishScript(script, narrationLang);
         setVoiceover((prev) => ({ ...prev, script: workingScript }));
@@ -3232,7 +3233,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           setVoiceoverApplyProgress({
             current: 0,
             total: rows.length,
-            detail: 'Проверка звука: синтез исказил текст, озвучиваю реплику заново…',
+            detail: tr('Проверка звука: синтез исказил текст, озвучиваю реплику заново…', 'Audio check: synthesis distorted the text, voicing the line again…'),
           });
           const again = await window.api.synthesizeVoice({ text: spoken, language: narrationLang });
           const second = await heardShare(again.file_path, spoken);
@@ -3254,7 +3255,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           setVoiceoverApplyProgress({
             current: 0,
             total: rows.length,
-            detail: `Речь короче кадра, дописываю текст (${attempt + 1}/3)…`,
+            detail: tr(`Речь короче кадра, дописываю текст (${attempt + 1}/3)…`, `Speech is shorter than the shot, expanding the text (${attempt + 1}/3)…`),
           });
           const expanded = await window.api.expandScript({
             text: spoken,
@@ -3279,7 +3280,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           setVoiceoverApplyProgress({
             current: 0,
             total: rows.length,
-            detail: 'Реплика длиннее кадра, укорачиваю текст…',
+            detail: tr('Реплика длиннее кадра, укорачиваю текст…', 'The line is longer than the shot, shortening the text…'),
           });
           const shortened = await window.api.shortenScript({
             text: spoken,
@@ -3349,21 +3350,21 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           speechUpdates.slice(-3).map((item) => item.text).join(' '),
         );
         if (locked.heard != null && locked.heard < 0.7) {
-          lockNotes.push(`Реплика ${i + 1}: в звуке слышно ${Math.round(locked.heard * 100)}% текста, прослушайте её.`);
+          lockNotes.push(tr(`Реплика ${i + 1}: в звуке слышно ${Math.round(locked.heard * 100)}% текста, прослушайте её.`, `Line ${i + 1}: ${Math.round(locked.heard * 100)}% of the text is audible. Listen to it.`));
         }
         if (locked.speechSec > windowSec + 0.4) {
-          lockNotes.push(`Реплика ${i + 1} укорочена под кадр ${windowSec.toFixed(1)} с.`);
+          lockNotes.push(tr(`Реплика ${i + 1} укорочена под кадр ${windowSec.toFixed(1)} с.`, `Line ${i + 1} was shortened to fit the ${windowSec.toFixed(1)}s shot.`));
         }
         const start = Math.round(slot.startSec * 100) / 100;
         const playSec = Math.max(0.4, windowSec);
         const end = Math.round((start + playSec) * 100) / 100;
         if (locked.needsExpand || locked.speechSec < windowSec * 0.9) {
           lockNotes.push(
-            `Реплика ${i + 1}: речь ${locked.speechSec.toFixed(1)} с на окно ${windowSec.toFixed(1)} с — текст нужно дополнить.`,
+            tr(`Реплика ${i + 1}: речь ${locked.speechSec.toFixed(1)} с на окно ${windowSec.toFixed(1)} с — текст нужно дополнить.`, `Line ${i + 1}: ${locked.speechSec.toFixed(1)}s of speech in a ${windowSec.toFixed(1)}s window. Add more text.`),
           );
         }
         if (locked.needsShorten) {
-          lockNotes.push(`Реплика ${i + 1} всё ещё длиннее своего окна.`);
+          lockNotes.push(tr(`Реплика ${i + 1} всё ещё длиннее своего окна.`, `Line ${i + 1} is still longer than its window.`));
         }
         speechUpdates.push({
           scriptIndex,
@@ -3380,11 +3381,11 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       const v1End = pictureChapters.at(-1)?.endSec ?? 0;
       const voicedEnd = speechUpdates.at(-1)?.end_sec ?? 0;
       if (v1End - voicedEnd > 1.2) {
-        lockNotes.push(`Озвучка заканчивается на ${formatClock(voicedEnd)}, а видео — на ${formatClock(v1End)}.`);
+        lockNotes.push(tr(`Озвучка заканчивается на ${formatClock(voicedEnd)}, а видео — на ${formatClock(v1End)}.`, `The voiceover ends at ${formatClock(voicedEnd)}, but the video ends at ${formatClock(v1End)}.`));
       }
       setNarrationAlignNote(
         lockNotes.join(' ')
-        || 'Реплики стоят на своих главах; длина подогнана под кадр без тишины внутри блока.',
+        || tr('Реплики стоят на своих главах; длина подогнана под кадр без тишины внутри блока.', 'Lines sit on their chapters, fitted to each shot without silence inside the block.'),
       );
       if (!parts.length) {
         throw new Error(t('video.vo_voice_apply_fail'));
@@ -3436,7 +3437,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       .filter((clip) => clip.track === 'a1')
       .sort((a, b) => a.startSec - b.startSec || a.id.localeCompare(b.id));
     if (audio.length < 1 || chapters.length < 1) {
-      setNarrationAlignNote('Нужны главы на V1 и клипы на A1.');
+      setNarrationAlignNote(tr('Нужны главы на V1 и клипы на A1.', 'Chapters on V1 and clips on A1 are required.'));
       return;
     }
     const bins = binsRef.current;
@@ -3453,7 +3454,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
           setVoiceoverApplyProgress({
             current: i + 1,
             total: audio.length,
-            detail: 'Убираю краевую тишину без изменения голоса…',
+            detail: tr('Убираю краевую тишину без изменения голоса…', 'Trimming edge silence without changing the voice…'),
           });
           const fitted = await window.api.fitSpeechDuration({
             file_path: filePath,
@@ -3505,10 +3506,10 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         };
       });
       setNarrationAlignNote(
-        'Клипы A1 собраны без пауз и без замедления голоса. Для точной синхронизации с главами перегенерируйте текст по длине окон.',
+        tr('Клипы A1 собраны без пауз и без замедления голоса. Для точной синхронизации с главами перегенерируйте текст по длине окон.', 'A1 clips are joined without pauses or slowing the voice. For exact sync with chapters, regenerate the script to fit the windows.'),
       );
     } catch (err) {
-      setVoiceoverApplyError(ipcMessage(err, 'Не удалось собрать A1 без пауз'));
+      setVoiceoverApplyError(ipcMessage(err, tr('Не удалось собрать A1 без пауз', 'Could not join A1 without pauses')));
     } finally {
       setVoiceoverApplyBusy(false);
     }
@@ -3522,7 +3523,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
     if (!script || !segment || !spoken || !window.api?.synthesizeVoice) return;
     setVoiceoverApplyBusy(true);
     setVoiceoverApplyError(null);
-    setVoiceoverApplyProgress({ current: 1, total: 1, detail: `Озвучиваем сегмент ${index + 1}…` });
+    setVoiceoverApplyProgress({ current: 1, total: 1, detail: tr(`Озвучиваем сегмент ${index + 1}…`, `Voicing segment ${index + 1}…`) });
     try {
       const result = await window.api.synthesizeVoice({ text: spoken, language: narrationLang });
       const chapters = v1ChapterSpans(clipsRef.current, binsRef.current);
@@ -3600,9 +3601,9 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
       await ingestAudioPathAt(filePath, start, narrationClipTitle(nextText), playSec, {
         replaceStart: timelineAt,
       });
-      setVoiceoverApplyProgress({ current: 1, total: 1, detail: 'Сегмент обновлён' });
+      setVoiceoverApplyProgress({ current: 1, total: 1, detail: tr('Сегмент обновлён', 'Segment updated') });
     } catch (err) {
-      setVoiceoverApplyError(ipcMessage(err, 'Не удалось обновить сегмент озвучки'));
+      setVoiceoverApplyError(ipcMessage(err, tr('Не удалось обновить сегмент озвучки', 'Could not update the voiceover segment')));
     } finally {
       setVoiceoverApplyBusy(false);
     }
@@ -3645,7 +3646,7 @@ export function DirectorProvider({ children, projectId = null }: DirectorProvide
         defaultName: `${(scopeName || 'film').replace(/[^\p{L}\p{N}_-]+/gu, '-')}.srt`,
       });
     } catch (err) {
-      setVoiceoverApplyError(ipcMessage(err, 'Не удалось сохранить субтитры'));
+      setVoiceoverApplyError(ipcMessage(err, tr('Не удалось сохранить субтитры', 'Could not save subtitles')));
     }
   };
 

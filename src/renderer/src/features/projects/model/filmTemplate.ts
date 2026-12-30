@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { newScene, type ProjectDoc, type ProjectScene } from './project';
 import {
   ECOMMERCE_TEMPLATE_ID,
@@ -30,7 +31,7 @@ export function chaptersFromProject(
 
   const analysis = doc.voiceover?.analysis?.scene_analysis ?? [];
   return picture.map((clip, index) => ({
-    title: clip.label.trim() || `Глава ${index + 1}`,
+    title: clip.label.trim() || tr(`Глава ${index + 1}`, `Chapter ${index + 1}`),
     prompt: '',
     recordSteps: analysis[index]?.visual_summary || '',
     effectPrompt: clip.effect || '',

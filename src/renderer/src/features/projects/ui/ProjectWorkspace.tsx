@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -18,7 +19,7 @@ function ipcMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim();
   if (/TimeoutError|aborted due to timeout/i.test(cleaned)) {
-    return 'Операция не успела за отведённое время. Откройте монтаж и продолжите работу с таймлайна.';
+    return tr('Операция не успела за отведённое время. Откройте монтаж и продолжите работу с таймлайна.', 'The operation timed out. Open the editor and continue from the timeline.');
   }
   return cleaned;
 }
@@ -194,7 +195,7 @@ function ProductBrollPanel({
             setShowBroll((v) => !v);
           }}
         >
-          {showBroll ? t('projects.collapse_broll', 'Свернуть') : t('projects.expand_broll', 'Настроить B-roll')}
+          {showBroll ? t('projects.collapse_broll', tr('Свернуть', 'Collapse')) : t('projects.expand_broll', tr('Настроить B-roll', 'Set up B-roll'))}
         </button>
       </div>
 
@@ -290,7 +291,7 @@ function ProductBrollPanel({
                           }
                         }}
                         onClick={() => openDirector(false)}
-                        title="Наведите для воспроизведения или нажмите для перехода в монтаж"
+                        title={tr('Наведите для воспроизведения или нажмите для перехода в монтаж', 'Hover to play or click to open the editor')}
                       />
                     ) : (
                       <div className={styles.shotPlaceholder}>🎬</div>
@@ -312,7 +313,7 @@ function ProductBrollPanel({
                       onClick={() => openDirector(false)}
                       title={t('projects.open_editor')}
                     >
-                      ▶ В монтаж
+                      {tr('▶ В монтаж', '▶ Open editor')}
                     </button>
                   </div>
                 </div>
@@ -1063,7 +1064,7 @@ export function ProjectWorkspace(): ReactNode {
         </label>
       </header>
 
-      <nav className={styles.filmSteps} aria-label="Этапы фильма">
+      <nav className={styles.filmSteps} aria-label={tr('Этапы фильма', 'Film stages')}>
         <button
           type="button"
           className={styles.stepBtn}

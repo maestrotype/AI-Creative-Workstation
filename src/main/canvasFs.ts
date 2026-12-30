@@ -1,3 +1,4 @@
+import { tr } from '../shared/ui-language';
 /**
  * Canvas data prefers ~/Documents/Canvas. On macOS the Electron app may be denied
  * that folder (TCC). The user can pick the folder once; the path is remembered in
@@ -41,7 +42,7 @@ export function documentsCanvasRoot(): string {
 
 export function rememberCanvasRoot(path: string): string {
   const root = path.trim();
-  if (!root) throw new Error('Папка не выбрана');
+  if (!root) throw new Error(tr('Папка не выбрана', 'No folder selected'));
   mkdirSync(root, { recursive: true });
   const file = overrideFile();
   if (file) {
@@ -155,12 +156,15 @@ export function canvasAccessMessage(err?: unknown): string {
   if (err && !isDeniedFsError(err) && !/Operation not permitted/i.test(String(err))) {
     return err instanceof Error ? err.message : String(err);
   }
-  return (
+  return tr(
     'Нет доступа к папке ~/Documents/Canvas. '
     + 'Откройте Системные настройки → Конфиденциальность и безопасность → '
     + 'Файлы и папки (или Полный доступ к диску), разрешите AI Creative Workstation '
     + '(или Electron) доступ к Документам — либо нажмите «Выбрать папку Canvas…» '
-    + 'и укажите Documents/Canvas, затем перезапустите приложение.'
+    + 'и укажите Documents/Canvas, затем перезапустите приложение.',
+    'No access to ~/Documents/Canvas. Open System Settings → Privacy & Security → Files and Folders (or Full Disk Access) '
+    + 'and allow AI Creative Workstation (or Electron) to access Documents, or click “Choose Canvas folder…”, '
+    + 'select Documents/Canvas, and restart the app.',
   );
 }
 

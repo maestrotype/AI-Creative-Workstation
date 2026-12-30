@@ -1,3 +1,4 @@
+import { tr } from './ui-language';
 /**
  * Compute hardware profiles for local M4 Max and rented NVIDIA GPUs.
  * Hourly rates are defaults; the Studio UI can override them.
@@ -173,11 +174,11 @@ export function formatUsd(value: number): string {
 
 export function formatDurationSec(durationSec: number): string {
   const total = Math.max(0, Math.round(durationSec));
-  if (total < 60) return `${total} сек`;
+  if (total < 60) return tr(`${total} сек`, `${total}s`);
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
-  if (seconds === 0) return `${minutes} мин`;
-  return `${minutes} мин ${seconds} сек`;
+  if (seconds === 0) return tr(`${minutes} мин`, `${minutes} min`);
+  return tr(`${minutes} мин ${seconds} сек`, `${minutes} min ${seconds}s`);
 }
 
 export function formatComputeBadge(stamp: ComputeJobStamp): string {
@@ -222,14 +223,14 @@ export function adaptModelForProfile(
     return {
       modelId: profile.precisionMode === 'fp4_quant' ? 'THUDM/CogVideoX-5B' : 'tencent/HunyuanVideo',
       changed: true,
-      reason: 'MLX-веса Wan TI2V не запускаются на NVIDIA — выбрана CUDA-модель под эту видеокарту.',
+      reason: tr('MLX-веса Wan TI2V не запускаются на NVIDIA — выбрана CUDA-модель под эту видеокарту.', 'MLX Wan TI2V weights do not run on NVIDIA, so a CUDA model was chosen for this GPU.'),
     };
   }
   if (profile.local && /hunyuanvideo|cogvideo/.test(id)) {
     return {
       modelId: 'Anes1032/Wan2.2-TI2V-5B-mlx-q8',
       changed: true,
-      reason: 'HunyuanVideo / CogVideoX на Mac зависают при загрузке — выбран Wan 2.2 TI2V-5B (MLX).',
+      reason: tr('HunyuanVideo / CogVideoX на Mac зависают при загрузке — выбран Wan 2.2 TI2V-5B (MLX).', 'HunyuanVideo / CogVideoX hang while loading on Mac, so Wan 2.2 TI2V-5B (MLX) was chosen.'),
     };
   }
   if (profile.precisionMode !== 'fp4_quant') {
@@ -241,7 +242,7 @@ export function adaptModelForProfile(
       return {
         modelId,
         changed: false,
-        reason: `Модель ~${vram} ГБ близка к лимиту ${profile.vramLimitGb} ГБ — включены квант и CPU offload.`,
+        reason: tr(`Модель ~${vram} ГБ близка к лимиту ${profile.vramLimitGb} ГБ — включены квант и CPU offload.`, `The ~${vram} GB model is close to the ${profile.vramLimitGb} GB limit, so quantization and CPU offload are on.`),
       };
     }
     return { modelId, changed: false, reason: null };
@@ -252,14 +253,14 @@ export function adaptModelForProfile(
       return {
         modelId: 'black-forest-labs/FLUX.1-schnell',
         changed: true,
-        reason: 'FLUX.1 Dev не помещается в 16 ГБ — выбран FLUX.1 Schnell (FP8/квант).',
+        reason: tr('FLUX.1 Dev не помещается в 16 ГБ — выбран FLUX.1 Schnell (FP8/квант).', 'FLUX.1 Dev does not fit in 16 GB, so FLUX.1 Schnell (FP8/quantized) was chosen.'),
       };
     }
     if (/flux/.test(id)) {
       return {
         modelId: 'stabilityai/sdxl-turbo',
         changed: true,
-        reason: 'FLUX не влезает в доступную VRAM — запасной путь SDXL Turbo.',
+        reason: tr('FLUX не влезает в доступную VRAM — запасной путь SDXL Turbo.', 'FLUX does not fit in available VRAM, so SDXL Turbo is used instead.'),
       };
     }
   }
@@ -273,8 +274,8 @@ export function adaptModelForProfile(
         modelId: fallback,
         changed: true,
         reason: profile.local
-          ? 'Полный Wan 14B / HunyuanVideo не влезает в доступную память Mac — выбран Wan 2.2 TI2V-5B.'
-          : 'Полный Wan 14B / HunyuanVideo не влезает в 16 ГБ — выбран CogVideoX-5B с квантом и --lowvram.',
+          ? tr('Полный Wan 14B / HunyuanVideo не влезает в доступную память Mac — выбран Wan 2.2 TI2V-5B.', 'Full Wan 14B / HunyuanVideo does not fit in Mac memory, so Wan 2.2 TI2V-5B was chosen.')
+          : tr('Полный Wan 14B / HunyuanVideo не влезает в 16 ГБ — выбран CogVideoX-5B с квантом и --lowvram.', 'Full Wan 14B / HunyuanVideo does not fit in 16 GB, so quantized CogVideoX-5B with --lowvram was chosen.'),
       };
     }
   }
@@ -284,7 +285,7 @@ export function adaptModelForProfile(
       return {
         modelId: 'tencent/Hunyuan3D-2mini',
         changed: true,
-        reason: 'TRELLIS HQ / полный Hunyuan3D не влезает в 16 ГБ — выбран Hunyuan3D-2mini.',
+        reason: tr('TRELLIS HQ / полный Hunyuan3D не влезает в 16 ГБ — выбран Hunyuan3D-2mini.', 'TRELLIS HQ / full Hunyuan3D does not fit in 16 GB, so Hunyuan3D-2mini was chosen.'),
       };
     }
   }
@@ -294,7 +295,7 @@ export function adaptModelForProfile(
       return {
         modelId: 'qwen2.5:14b',
         changed: true,
-        reason: 'Qwen 32B не помещается в 16 ГБ — выбран Qwen 2.5 14B Q4.',
+        reason: tr('Qwen 32B не помещается в 16 ГБ — выбран Qwen 2.5 14B Q4.', 'Qwen 32B does not fit in 16 GB, so Qwen 2.5 14B Q4 was chosen.'),
       };
     }
   }
@@ -302,7 +303,7 @@ export function adaptModelForProfile(
   return {
     modelId,
     changed: false,
-    reason: `Модель ~${vram} ГБ близка к лимиту ${profile.vramLimitGb} ГБ — включены квант и CPU offload.`,
+    reason: tr(`Модель ~${vram} ГБ близка к лимиту ${profile.vramLimitGb} ГБ — включены квант и CPU offload.`, `The ~${vram} GB model is close to the ${profile.vramLimitGb} GB limit, so quantization and CPU offload are on.`),
   };
 }
 
@@ -326,8 +327,8 @@ export function compareGpus(input: {
     const hourly = input.rates?.[profile.id] ?? profile.hourlyRateUsd;
     const estimatedCostUsd = costUsd(estimatedSec, hourly);
     let note = fits
-      ? (needsQuant ? 'Влезет после кванта / offload' : 'Полные веса помещаются')
-      : 'Не влезет без более сильного сжатия';
+      ? (needsQuant ? tr('Влезет после кванта / offload', 'Fits with quantization / offload') : tr('Полные веса помещаются', 'Full weights fit'))
+      : tr('Не влезет без более сильного сжатия', 'Needs stronger compression to fit');
     if (adapted.reason) note = adapted.reason;
     return {
       profileId: profile.id,

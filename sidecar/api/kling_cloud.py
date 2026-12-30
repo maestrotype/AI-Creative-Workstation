@@ -14,6 +14,7 @@ from api import generation
 from api.runway_cloud import campaign_prompt
 
 KLING_API = "https://api.klingai.com/v1"
+KLING_V4_API = "https://api.klingai.com"
 
 
 def _image_base64(path: str) -> str:
@@ -32,9 +33,9 @@ def _image_base64(path: str) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _request(method: str, path: str, api_key: str, body: dict | None = None, timeout: int = 120) -> Any:
+def _request(method: str, path: str, api_key: str, body: dict | None = None, timeout: int = 120, base: str = KLING_API) -> Any:
     payload = json.dumps(body).encode("utf-8") if body is not None else None
-    url = f"{KLING_API}{path}"
+    url = f"{base}{path}"
     req = urllib.request.Request(
         url,
         data=payload,
@@ -56,6 +57,36 @@ def _request(method: str, path: str, api_key: str, body: dict | None = None, tim
         if err.code == 429:
             raise RuntimeError("KLING_RATE: Kling rate limit — wait and retry.") from err
         raise RuntimeError(f"KLING_HTTP_{err.code}: {raw}") from err
+
+
+def _task_id(res: dict) -> str:
+    data = res.get("data")
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        data = data[0]
+    if not isinstance(data, dict):
+        data = {}
+    return str(data.get("id") or data.get("task_id") or res.get("task_id") or res.get("id") or "")
+
+
+def _poll_result(status_res: dict, use_v4: bool) -> tuple[str, str | None, str]:
+    data = status_res.get("data")
+    row: dict = {}
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        row = data[0]
+    elif isinstance(data, dict):
+        row = data
+    if use_v4 or row.get("outputs") is not None or row.get("status"):
+        status = str(row.get("status") or "").lower()
+        video_url = None
+        for item in row.get("outputs") or []:
+            if isinstance(item, dict) and (item.get("type") in (None, "video")) and item.get("url"):
+                video_url = item.get("url")
+                break
+        return status, video_url, str(row.get("message") or "")
+    status = str(row.get("task_status") or "").lower()
+    videos = (row.get("task_result") or {}).get("videos") or []
+    video_url = videos[0].get("url") if videos and isinstance(videos, list) else None
+    return status, video_url, str(row.get("task_status_msg") or "")
 
 
 def _download(url: str, dest: str) -> None:
@@ -81,9 +112,16 @@ def run_kling(*, image_path: str, prompt: str, fmt: str, duration_sec: float, ap
         job_id=job_id,
     )
     image_b64 = _image_base64(image_path)
-    dur = "10" if (duration_sec or 5) > 6 else "5"
-
-    body = {
+    seconds = max(3, min(10, int(round(duration_sec or 5))))
+    dur = "10" if seconds > 6 else "5"
+    v4_body = {
+        "contents": [
+            {"type": "prompt", "text": campaign_prompt(prompt)},
+            {"type": "first_frame", "url": f"data:image/jpeg;base64,{image_b64}", "id": "frame_1"},
+        ],
+        "settings": {"resolution": "1080p", "duration": seconds},
+    }
+    legacy_body = {
         "model_name": "kling-v1-6",
         "image": image_b64,
         "prompt": campaign_prompt(prompt),
@@ -92,14 +130,18 @@ def run_kling(*, image_path: str, prompt: str, fmt: str, duration_sec: float, ap
         "cfg_scale": 0.5,
     }
 
+    use_v4 = True
     try:
-        res = _request("POST", "/videos/image2video", key, body=body)
-    except Exception as err:
-        generation.clear_runtime_job(error=str(err)[:240])
-        raise
+        res = _request("POST", "/image-to-video/kling-4.0", key, body=v4_body, base=KLING_V4_API)
+    except Exception:
+        use_v4 = False
+        try:
+            res = _request("POST", "/videos/image2video", key, body=legacy_body)
+        except Exception as err:
+            generation.clear_runtime_job(error=str(err)[:240])
+            raise
 
-    data = res.get("data") or {}
-    task_id = data.get("task_id") or res.get("task_id")
+    task_id = _task_id(res)
     if not task_id:
         msg = res.get("message") or "KLING_SUBMIT_FAILED"
         generation.clear_runtime_job(error=str(msg)[:240])
@@ -108,24 +150,21 @@ def run_kling(*, image_path: str, prompt: str, fmt: str, duration_sec: float, ap
     deadline = time.time() + 60 * 20
     poll_sec = 4.0
     video_url = None
+    status_path = f"/tasks?task_ids={task_id}" if use_v4 else f"/videos/image2video/{task_id}"
+    status_base = KLING_V4_API if use_v4 else KLING_API
 
     while time.time() < deadline:
         time.sleep(poll_sec)
         try:
-            status_res = _request("GET", f"/videos/image2video/{task_id}", key)
+            status_res = _request("GET", status_path, key, base=status_base)
         except Exception:
             continue
 
-        st_data = status_res.get("data") or {}
-        st = (st_data.get("task_status") or "").lower()
-
-        if st == "succeed":
-            videos = (st_data.get("task_result") or {}).get("videos") or []
-            if videos and isinstance(videos, list):
-                video_url = videos[0].get("url")
+        st, video_url, fail_msg = _poll_result(status_res, use_v4)
+        if st in ("succeed", "succeeded") and video_url:
             break
-        elif st in ("failed", "error"):
-            msg = st_data.get("task_status_msg") or "Task failed on Kling"
+        if st in ("failed", "error"):
+            msg = fail_msg or "Task failed on Kling"
             generation.clear_runtime_job(error=str(msg)[:240])
             raise RuntimeError(f"KLING_FAILED: {msg}")
 

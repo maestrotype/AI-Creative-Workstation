@@ -1,3 +1,4 @@
+import { projectDisplayName } from '../../../../../shared/ui-language';
 import { useEffect, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +36,7 @@ function VideoStudioShell(): ReactNode {
           <Link className={styles.projectBannerBack} to={`/projects/${d.projectScope.id}`}>
             {t('video.back_to_project')}
           </Link>
-          <span>{t('video.finishing_project', { name: d.projectScope.name || t('projects.untitled') })}</span>
+          <span>{t('video.finishing_project', { name: projectDisplayName(d.projectScope.name || t('projects.untitled')) })}</span>
         </div>
       ) : (
         <div className={styles.projectBanner}>

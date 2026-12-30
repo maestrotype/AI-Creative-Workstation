@@ -80,7 +80,14 @@ export function MediaLibrary(): ReactNode {
 
   return (
     <section className={styles.mediaSection}>
-      <YoutubeGrab />
+      <YoutubeGrab
+        onSaved={(kind) => {
+          if (kind === 'video') {
+            setFilter('video');
+            void reload();
+          }
+        }}
+      />
       <div className={styles.mediaHead}>
         <div>
           <h2 className={styles.mediaTitle}>{t('assets.media_title')}</h2>

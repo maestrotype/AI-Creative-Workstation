@@ -1,3 +1,4 @@
+import { tr } from '../../../../../shared/ui-language';
 import { purposeWord } from './autoAssemble';
 import type { BinItem, TimelineClip } from './directorTimeline';
 import type { FilmShot } from '../../projects/model/project';
@@ -96,7 +97,7 @@ export function clipDisplayName(
       ) {
         return compact && label.length > 14 ? `${label.slice(0, 12)}…` : label;
       }
-      return 'Реплика';
+      return tr('Реплика', 'Line');
     }
     return 'Audio';
   }
@@ -226,7 +227,7 @@ export function narrationClipTitle(text: string, avoid = ''): string {
     .filter(Boolean);
   if (!candidates.length) {
     const title = sentenceTitle(withoutSpokenStutter(text));
-    candidates.push(title || 'Реплика');
+    candidates.push(title || tr('Реплика', 'Line'));
   }
   const same = (title: string) => Boolean(avoid) && title.toLowerCase() === avoid.toLowerCase();
   return candidates.find((title) => !same(title)) || candidates[0];

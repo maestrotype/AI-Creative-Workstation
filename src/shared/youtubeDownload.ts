@@ -1,3 +1,4 @@
+import { tr } from './ui-language';
 import { isAbsolute, join, resolve, sep } from 'path';
 
 export type YoutubeDownloadKind = 'audio' | 'video';
@@ -25,15 +26,15 @@ export function defaultYoutubeDownloadDir(home: string): string {
 export function assertDownloadDir(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || !isAbsolute(trimmed)) {
-    throw new Error('Нужен полный путь к папке.');
+    throw new Error(tr('Нужен полный путь к папке.', 'A full folder path is required.'));
   }
   const dir = resolve(trimmed);
   if (dir === sep || dir === '/') {
-    throw new Error('Эту системную папку нельзя использовать. Выберите папку в Документах или на диске.');
+    throw new Error(tr('Эту системную папку нельзя использовать. Выберите папку в Документах или на диске.', 'This system folder cannot be used. Choose a folder in Documents or on another drive.'));
   }
   for (const root of BLOCKED_ROOTS) {
     if (dir === root || dir.startsWith(root + sep)) {
-      throw new Error('Эту системную папку нельзя использовать. Выберите папку в Документах или на диске.');
+      throw new Error(tr('Эту системную папку нельзя использовать. Выберите папку в Документах или на диске.', 'This system folder cannot be used. Choose a folder in Documents or on another drive.'));
     }
   }
   return dir;

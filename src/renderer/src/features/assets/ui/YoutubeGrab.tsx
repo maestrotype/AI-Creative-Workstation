@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
+import { toAssetUrl } from '../../video/model/directorMedia';
 import styles from './AssetsPage.module.css';
 
 type GrabKind = 'audio' | 'video';
@@ -23,20 +24,32 @@ async function resolveDownloadDir(): Promise<string> {
   throw new Error('YOUTUBE_API_MISSING');
 }
 
-export function YoutubeGrab(): ReactNode {
+function initialKind(search: URLSearchParams): GrabKind {
+  return search.get('kind') === 'audio' ? 'audio' : 'video';
+}
+
+export function YoutubeGrab({
+  onSaved,
+}: {
+  onSaved?: (kind: GrabKind) => void;
+}): ReactNode {
   const { t } = useTranslation();
   const [search] = useSearchParams();
   const preset = search.get('youtube') ?? '';
   const [url, setUrl] = useState(preset);
-  const [kind, setKind] = useState<GrabKind>('audio');
+  const [kind, setKind] = useState<GrabKind>(() => initialKind(search));
   const [dir, setDir] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<{ path: string; title: string } | null>(null);
+  const [saved, setSaved] = useState<{ path: string; title: string; kind: GrabKind } | null>(null);
 
   useEffect(() => {
     if (preset) setUrl(preset);
   }, [preset]);
+
+  useEffect(() => {
+    setKind(initialKind(search));
+  }, [search]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,7 +106,8 @@ export function YoutubeGrab(): ReactNode {
     try {
       const result = await window.api.downloadYoutube({ url: page, kind });
       setDir(result.dir);
-      setSaved({ path: result.path, title: result.title });
+      setSaved({ path: result.path, title: result.title, kind: result.kind });
+      onSaved?.(result.kind);
     } catch (err) {
       fail(err);
     } finally {
@@ -126,7 +140,7 @@ export function YoutubeGrab(): ReactNode {
           onChange={(event) => setUrl(event.target.value)}
         />
         <div className={styles.grabModes} role="group" aria-label={t('assets.youtube_title')}>
-          {(['audio', 'video'] as const).map((item) => (
+          {(['video', 'audio'] as const).map((item) => (
             <button
               key={item}
               type="button"
@@ -165,17 +179,28 @@ export function YoutubeGrab(): ReactNode {
       <p className={styles.grabHint}>{t('assets.youtube_dir_hint')}</p>
 
       {saved ? (
-        <p className={styles.mediaNote}>
-          {t('assets.youtube_done', { name: fileName })}
-          {' '}
-          <button
-            type="button"
-            className={styles.mediaLink}
-            onClick={() => { void window.api?.revealPath?.(saved.path); }}
-          >
-            {t('assets.youtube_show')}
-          </button>
-        </p>
+        <div className={styles.grabSaved}>
+          {saved.kind === 'video' ? (
+            <video
+              className={styles.grabPreview}
+              src={toAssetUrl(saved.path)}
+              controls
+              playsInline
+              preload="metadata"
+            />
+          ) : null}
+          <p className={styles.mediaNote}>
+            {t('assets.youtube_done', { name: fileName })}
+            {' '}
+            <button
+              type="button"
+              className={styles.mediaLink}
+              onClick={() => { void window.api?.revealPath?.(saved.path); }}
+            >
+              {t('assets.youtube_show')}
+            </button>
+          </p>
+        </div>
       ) : null}
       {error ? <p className={styles.grabError}>{error}</p> : null}
     </section>

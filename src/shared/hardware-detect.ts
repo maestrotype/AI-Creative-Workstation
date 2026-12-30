@@ -1,3 +1,4 @@
+import { tr } from './ui-language';
 /**
  * Hardware passport for the active compute node.
  * Apple Silicon reports a Metal/MLX memory budget (~75% of RAM).
@@ -46,13 +47,13 @@ export function formatHardwareLabel(passport: Pick<HardwarePassport, 'platform' 
   const vram = Math.round(passport.vramGb);
   if (passport.platform === 'apple_silicon') {
     const chip = passport.gpuName.replace(/^Apple\s+/i, '').trim() || 'Apple Silicon';
-    return `💻 Mac ${chip} (${vram} ГБ доступно)`;
+    return tr(`💻 Mac ${chip} (${vram} ГБ доступно)`, `💻 Mac ${chip} (${vram} GB available)`);
   }
   if (passport.platform === 'nvidia_cuda') {
-    const prefix = passport.source === 'local' ? '🚀 ПК' : '☁️';
-    return `${prefix}: ${passport.gpuName} (${vram} ГБ VRAM)`;
+    const prefix = passport.source === 'local' ? tr('🚀 ПК', '🚀 PC') : '☁️';
+    return tr(`${prefix}: ${passport.gpuName} (${vram} ГБ VRAM)`, `${prefix}: ${passport.gpuName} (${vram} GB VRAM)`);
   }
-  return `CPU Only (${Math.round(passport.vramGb) || 0} ГБ)`;
+  return tr(`CPU Only (${Math.round(passport.vramGb) || 0} ГБ)`, `CPU Only (${Math.round(passport.vramGb) || 0} GB)`);
 }
 
 export function passportFromProfile(input: {
