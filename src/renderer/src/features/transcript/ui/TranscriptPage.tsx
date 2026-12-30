@@ -32,6 +32,21 @@ import {
   type ThemeClaim,
   type TranscriptDoc,
 } from '../model/transcriptDoc';
+import {
+  ALL_TOPICS,
+  NO_TOPIC,
+  assignTopic,
+  groupByTopic,
+  loadShelfView,
+  sameTopic,
+  saveShelfView,
+  setHidden,
+  topicOf,
+  visibleThemes,
+  type ShelfView,
+} from '../model/shelfView';
+import { modelLabel } from '../model/modelLabel';
+import { ShelfToolbar } from './ShelfToolbar';
 import styles from './TranscriptPage.module.css';
 
 type AskMode = 'summary' | 'overview' | 'points' | 'prompt' | 'compare';
@@ -170,6 +185,12 @@ export function TranscriptPage(): ReactNode {
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [youtubeBusy, setYoutubeBusy] = useState(false);
   const [shelf, setShelf] = useState<RememberedFilm[]>(() => listShelf());
+  const [view, setView] = useState<ShelfView>(() => loadShelfView());
+  const [organizing, setOrganizing] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [detecting, setDetecting] = useState<{ done: number; total: number } | null>(null);
+  const [shelfError, setShelfError] = useState<string | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -423,8 +444,32 @@ export function TranscriptPage(): ReactNode {
   }, [source, sourceName, pullFlag]);
 
   useEffect(() => {
+    saveShelfView(view);
+  }, [view]);
+
+  const shelfFilms = showHidden
+    ? films.filter((item) => view.hidden.includes(item.path))
+    : films.filter((item) => !view.hidden.includes(item.path));
+  const topicGroups = groupByTopic(shelfFilms, (item) => topicOf(view, themes, item.path));
+  // A filter whose topic is gone falls back to everything.
+  const activeFilter = topicGroups.find((group) => sameTopic(group.topic, view.filter))?.topic ?? ALL_TOPICS;
+  const shownGroups = activeFilter === ALL_TOPICS
+    ? topicGroups
+    : topicGroups.filter((group) => group.topic === activeFilter);
+  const shownFilms = activeFilter === ALL_TOPICS ? shelfFilms : shownGroups[0].items;
+  const picked = selected.filter((path) => shownFilms.some((item) => item.path === path));
+  const hiddenCount = films.filter((item) => view.hidden.includes(item.path)).length;
+  const knownTopics = groupByTopic(
+    [...films.map((item) => topicOf(view, themes, item.path)), ...themes.map((item) => item.name)]
+      .filter((topic) => topic !== NO_TOPIC),
+    (topic) => topic,
+  ).map((group) => group.topic);
+
+  useEffect(() => {
     if (source || projectMedia.length === 0) return;
-    const first = projectMedia.find((item) => item.kind === 'video') ?? projectMedia[0];
+    const open = projectMedia.filter((item) => !loadShelfView().hidden.includes(item.path));
+    const first = open.find((item) => item.kind === 'video') ?? open[0];
+    if (!first) return;
     const next = new URLSearchParams(searchParams);
     next.set('source', first.path);
     next.set('name', first.name);
@@ -442,12 +487,22 @@ export function TranscriptPage(): ReactNode {
     setSearchParams(next);
   };
 
+  /** A recording the user brings in again comes back into view. */
+  const reveal = (path: string) => {
+    setShowHidden(false);
+    setView((prev) => {
+      const next = setHidden(prev, [path], false);
+      return sameTopic(next.filter, topicOf(next, themes, path)) ? next : { ...next, filter: ALL_TOPICS };
+    });
+  };
+
   const choose = async (kind: 'video' | 'audio') => {
     const path = kind === 'video'
       ? await window.api?.pickVideo?.()
       : await window.api?.pickAudio?.();
     if (!path) return;
     pullsStarted.delete(`${path}|${fileTitle(path)}`);
+    reveal(path);
     openFile(path, fileTitle(path), true);
   };
 
@@ -462,6 +517,7 @@ export function TranscriptPage(): ReactNode {
         setPosters((prev) => ({ ...prev, [saved.path]: toAssetUrl(saved.poster as string) }));
       }
       pullsStarted.delete(`${saved.path}|${saved.title}`);
+      reveal(saved.path);
       keepOnShelf(saved.path, saved.title, saved.poster);
       openFile(saved.path, saved.title, !recallTranscript(saved.path));
     } catch (err) {
@@ -741,6 +797,75 @@ export function TranscriptPage(): ReactNode {
     }
   };
 
+  const toggleSelected = (path: string) => {
+    setSelected((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]));
+  };
+
+  const hidePicked = () => {
+    const next = setHidden(view, picked, true);
+    setView(next);
+    setSelected([]);
+    setChecked((prev) => prev.filter((path) => !picked.includes(path)));
+    if (compareResult?.groups.some((group) => group.points.some((point) => picked.includes(point.path)))) {
+      setCompareResult(null);
+    }
+    if (!picked.includes(source)) return;
+    if (pulling) stopPull();
+    const rest = shownFilms.filter((item) => !picked.includes(item.path));
+    const fallback = rest.find((item) => recallTranscript(item.path)) ?? rest[0];
+    if (fallback) {
+      openFile(fallback.path, fallback.name, false);
+      return;
+    }
+    const query = new URLSearchParams(searchParams);
+    query.delete('source');
+    query.delete('name');
+    query.delete('pull');
+    query.delete('project');
+    setSearchParams(query, { replace: true });
+  };
+
+  const restorePicked = () => {
+    setView(setHidden(view, picked, false));
+    setSelected([]);
+    if (picked.length >= hiddenCount) setShowHidden(false);
+  };
+
+  const detectTopics = async () => {
+    if (!window.api?.suggestTheme || detecting) return;
+    const docs = picked.flatMap((path) => {
+      const known = recallTranscript(path);
+      return known ? [known] : [];
+    });
+    setShelfError(null);
+    const known = [...knownTopics];
+    let failed = picked.length - docs.length;
+    const language = i18n.language.toLowerCase().startsWith('en') ? 'en' : 'ru';
+    for (const [index, item] of docs.entries()) {
+      setDetecting({ done: index + 1, total: docs.length });
+      try {
+        const data = await window.api.suggestTheme({
+          language,
+          model: modelId,
+          themes: known.map((name, at) => ({ id: `t${at + 1}`, name })),
+          segments: item.segments,
+        });
+        if (!data.ok || !data.name) {
+          failed += 1;
+          continue;
+        }
+        const offered = [...known];
+        if (!known.some((topic) => sameTopic(topic, data.name))) known.push(data.name);
+        setView((prev) => assignTopic(prev, [item.path], data.name, offered));
+      } catch {
+        failed += 1;
+      }
+    }
+    setDetecting(null);
+    setSelected([]);
+    if (failed > 0) setShelfError(t('transcript.shelf_detect_failed', { count: failed }));
+  };
+
   const copy = async () => {
     if (!doc?.fullText) return;
     try {
@@ -755,7 +880,8 @@ export function TranscriptPage(): ReactNode {
 
   const wordCount = (translatedLines ? shownParagraphs : paragraphs)
     .reduce((sum, paragraph) => sum + paragraph.text.split(/\s+/).filter(Boolean).length, 0);
-  const openTheme = themes.find((item) => item.id === openThemeId) ?? themes[0] ?? null;
+  const shownThemes = visibleThemes(themes, view.hidden);
+  const openTheme = shownThemes.find((item) => item.id === openThemeId) ?? shownThemes[0] ?? null;
   const claimsByFilm = new Map<string, ThemeClaim[]>();
   for (const claim of openTheme?.claims ?? []) {
     const key = claim.film || claim.path;
@@ -772,92 +898,97 @@ export function TranscriptPage(): ReactNode {
           : t('transcript.placeholder_focus');
   const questionLabel = t(`transcript.question_${mode}`);
 
+  const filmCard = (item: ProjectMedia) => {
+    const topic = topicOf(view, themes, item.path);
+    const isPicked = organizing ? picked.includes(item.path) : mode === 'compare' && checked.includes(item.path);
+    return (
+      <div
+        key={item.path}
+        className={styles.film}
+        role="listitem"
+        data-on={item.path === source || undefined}
+        data-picked={(organizing && isPicked) || undefined}
+        data-single={(shownFilms.length === 1 && !organizing && !view.grouped) || undefined}
+      >
+        <button
+          type="button"
+          className={styles.filmOpen}
+          title={item.name}
+          onClick={() => {
+            if (organizing) toggleSelected(item.path);
+            else openFile(item.path, item.name, !recallTranscript(item.path));
+          }}
+        >
+          <span className={styles.posterFrame}>
+            {posters[item.path] ? (
+              <img className={styles.poster} src={posters[item.path]} alt="" />
+            ) : item.kind === 'video' ? (
+              <video
+                className={styles.poster}
+                src={`${toAssetUrl(item.path)}#t=0.8`}
+                muted
+                playsInline
+                preload="metadata"
+              />
+            ) : (
+              <span className={styles.posterEmpty} />
+            )}
+            {durations[item.path] ? (
+              <span className={styles.duration}>{clock(durations[item.path])}</span>
+            ) : null}
+          </span>
+          <span className={styles.filmName}>{item.name}</span>
+          {topic && !view.grouped && activeFilter === ALL_TOPICS ? (
+            <span className={styles.filmTopic}>{topic}</span>
+          ) : null}
+        </button>
+        {organizing || mode === 'compare' ? (
+          <button
+            type="button"
+            className={styles.filmCheck}
+            aria-pressed={isPicked}
+            data-on={isPicked || undefined}
+            aria-label={t(organizing ? 'transcript.shelf_toggle' : 'transcript.compare_toggle', { name: item.name })}
+            onClick={() => (organizing ? toggleSelected(item.path) : toggleChecked(item.path))}
+          >
+            {isPicked ? '✓' : ''}
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div className={styles.page}>
       <header className={styles.head}>
+        <span className={styles.eyebrow}>{t('nav.text')}</span>
         <h1 className={styles.title}>{t('transcript.title')}</h1>
         <p className={styles.lead}>{t('transcript.lead')}</p>
       </header>
 
-      <form
-        className={styles.youtube}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void importYoutube();
-        }}
-      >
-        <input
-          className={styles.youtubeInput}
-          value={youtubeUrl}
-          placeholder={t('transcript.youtube_placeholder')}
-          disabled={youtubeBusy || pulling}
-          onChange={(event) => setYoutubeUrl(event.target.value)}
-        />
-        <button
-          type="submit"
-          className={styles.primary}
-          disabled={youtubeBusy || pulling || !youtubeUrl.trim()}
+      <section className={styles.importCard}>
+        <form
+          className={styles.youtube}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void importYoutube();
+          }}
         >
-          {youtubeBusy ? t('transcript.youtube_busy') : t('transcript.youtube_go')}
-        </button>
-      </form>
-      <p className={styles.youtubeAside}>
-        <Link to={`/assets?tab=media${youtubeUrl.trim() ? `&youtube=${encodeURIComponent(youtubeUrl.trim())}` : ''}`}>
-          {t('transcript.youtube_save')}
-        </Link>
-      </p>
-
-      <div className={styles.sourceBar}>
-        {films.length > 0 ? (
-          <div className={styles.films} role="list" aria-label={t('transcript.project_media')}>
-            {films.map((item) => (
-              <div
-                key={item.path}
-                className={styles.film}
-                data-on={item.path === source || undefined}
-                data-single={films.length === 1 || undefined}
-              >
-                <button
-                  type="button"
-                  className={styles.filmOpen}
-                  onClick={() => openFile(item.path, item.name, !recallTranscript(item.path))}
-                >
-                  <span className={styles.posterFrame}>
-                    {posters[item.path] ? (
-                      <img className={styles.poster} src={posters[item.path]} alt="" />
-                    ) : item.kind === 'video' ? (
-                      <video
-                        className={styles.poster}
-                        src={`${toAssetUrl(item.path)}#t=0.8`}
-                        muted
-                        playsInline
-                        preload="metadata"
-                      />
-                    ) : (
-                      <span className={styles.posterEmpty} />
-                    )}
-                    {durations[item.path] ? (
-                      <span className={styles.duration}>{clock(durations[item.path])}</span>
-                    ) : null}
-                  </span>
-                  <span className={styles.filmName}>{item.name}</span>
-                </button>
-                {mode === 'compare' ? (
-                  <button
-                    type="button"
-                    className={styles.filmCheck}
-                    aria-pressed={checked.includes(item.path)}
-                    data-on={checked.includes(item.path) || undefined}
-                    aria-label={t('transcript.compare_toggle', { name: item.name })}
-                    onClick={() => toggleChecked(item.path)}
-                  >
-                    {checked.includes(item.path) ? '✓' : ''}
-                  </button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        ) : null}
+          <input
+            className={styles.youtubeInput}
+            value={youtubeUrl}
+            placeholder={t('transcript.youtube_placeholder')}
+            disabled={youtubeBusy || pulling}
+            onChange={(event) => setYoutubeUrl(event.target.value)}
+          />
+          <button
+            type="submit"
+            className={styles.primary}
+            disabled={youtubeBusy || pulling || !youtubeUrl.trim()}
+          >
+            {youtubeBusy ? t('transcript.youtube_busy') : t('transcript.youtube_go')}
+          </button>
+        </form>
         <div className={styles.actions}>
           <button type="button" className={styles.button} onClick={() => { void choose('video'); }} disabled={pulling}>
             {t('transcript.pick_video')}
@@ -873,15 +1004,92 @@ export function TranscriptPage(): ReactNode {
             ) : (
               <button
                 type="button"
-                className={styles.primary}
+                className={styles.button}
                 onClick={() => { void pull(source, sourceName); }}
               >
                 {doc ? t('transcript.repull') : t('transcript.pull')}
               </button>
             )
           ) : null}
+          <Link
+            className={styles.asideLink}
+            to={`/assets?tab=media&kind=video${youtubeUrl.trim() ? `&youtube=${encodeURIComponent(youtubeUrl.trim())}` : ''}`}
+          >
+            {t('transcript.youtube_save')}
+          </Link>
         </div>
+      </section>
+
+      {films.length > 0 ? (
+      <div className={styles.sourceBar}>
+        {films.length > 0 ? (
+          <ShelfToolbar
+            topics={topicGroups.map((group) => ({ topic: group.topic, count: group.items.length }))}
+            total={shelfFilms.length}
+            filter={activeFilter}
+            grouped={view.grouped}
+            collapsed={view.collapsed}
+            organizing={organizing}
+            showHidden={showHidden}
+            hiddenCount={hiddenCount}
+            shownCount={shownFilms.length}
+            selectedCount={picked.length}
+            knownTopics={knownTopics}
+            canDetect={Boolean(modelId)}
+            detecting={detecting}
+            onFilter={(filter) => setView((prev) => ({ ...prev, filter }))}
+            onGroup={() => setView((prev) => ({ ...prev, grouped: !prev.grouped }))}
+            onCollapse={() => setView((prev) => ({ ...prev, collapsed: !prev.collapsed }))}
+            onOrganize={() => {
+              setOrganizing(!organizing);
+              setShowHidden(false);
+              setSelected([]);
+              setShelfError(null);
+              setView((prev) => ({ ...prev, collapsed: false }));
+            }}
+            onShowHidden={() => {
+              setShowHidden(!showHidden);
+              setSelected([]);
+            }}
+            onSelectAll={() => setSelected(picked.length === shownFilms.length ? [] : shownFilms.map((item) => item.path))}
+            onHide={hidePicked}
+            onRestore={restorePicked}
+            onAssign={(topic) => {
+              setView((prev) => assignTopic(prev, picked, topic, knownTopics));
+              setSelected([]);
+            }}
+            onDetect={() => { void detectTopics(); }}
+          />
+        ) : null}
+        {shelfError ? <p className={styles.error}>{shelfError}</p> : null}
+        {view.collapsed || films.length === 0 ? null : shownFilms.length === 0 ? (
+          <p className={styles.status}>{t('transcript.shelf_empty')}</p>
+        ) : view.grouped && topicGroups.some((group) => group.topic !== NO_TOPIC) ? (
+          <div className={styles.topicGroups}>
+            {shownGroups.map((group) => (
+              <section key={group.topic} className={styles.topicGroup}>
+                <h3 className={styles.topicGroupTitle}>
+                  {group.topic || t('transcript.shelf_no_topic')}
+                  <span>{group.items.length}</span>
+                </h3>
+                <div className={styles.films} role="list" aria-label={group.topic || t('transcript.shelf_no_topic')}>
+                  {group.items.map(filmCard)}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div
+            className={styles.films}
+            data-wrap={organizing || undefined}
+            role="list"
+            aria-label={t('transcript.project_media')}
+          >
+            {shownFilms.map(filmCard)}
+          </div>
+        )}
       </div>
+      ) : null}
 
       {youtubeBusy ? <p className={styles.status}>{t('transcript.youtube_busy')}</p> : null}
       {pulling ? (
@@ -916,20 +1124,20 @@ export function TranscriptPage(): ReactNode {
         <div className={styles.desk}>
           <section className={styles.sheet} aria-label={t('transcript.sheet')}>
             <div className={styles.sheetHead}>
-              <h2 className={styles.sheetTitle}>{t('transcript.sheet')}</h2>
+              <div>
+                <h2 className={styles.sheetTitle}>{t('transcript.sheet')}</h2>
+                {sourceName ? <p className={styles.filmNow} title={sourceName}>{sourceName}</p> : null}
+              </div>
               <button type="button" className={styles.button} onClick={() => { void copy(); }}>
                 {copied ? t('transcript.copied') : t('transcript.copy')}
               </button>
             </div>
-            <div className={styles.langBar} role="group" aria-label={t('transcript.lang_label')}>
-              <span>{t('transcript.lang_label')}</span>
+            <div className={styles.segmented} role="group" aria-label={t('transcript.lang_label')}>
               {(['source', 'ru', 'en'] as const).map((item) => (
                 <button
                   key={item}
                   type="button"
-                  className={styles.mode}
                   aria-pressed={viewLang === item}
-                  data-on={viewLang === item || undefined}
                   onClick={() => setViewLang(item)}
                 >
                   {t(`transcript.lang_${item}`)}
@@ -982,17 +1190,16 @@ export function TranscriptPage(): ReactNode {
                 {models.length === 0 ? <option value="">{t('transcript.model_empty')}</option> : null}
                 {models.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.label}{item.loaded ? '' : ` · ${t('transcript.model_idle')}`}
+                    {modelLabel(item.id, item.label)}{item.loaded ? '' : ` · ${t('transcript.model_idle')}`}
                   </option>
                 ))}
               </select>
             </label>
-            <div className={styles.modes} role="tablist">
+            <div className={styles.segmented} role="tablist">
               {(['summary', 'overview', 'points', 'prompt', 'compare'] as const).map((item) => (
                 <button
                   key={item}
                   type="button"
-                  className={styles.mode}
                   role="tab"
                   aria-selected={mode === item}
                   data-on={mode === item || undefined}
@@ -1000,6 +1207,9 @@ export function TranscriptPage(): ReactNode {
                     setAskError(null);
                     if (item === 'compare') {
                       setMode(item);
+                      setOrganizing(false);
+                      setShowHidden(false);
+                      setView((prev) => (prev.collapsed ? { ...prev, collapsed: false } : prev));
                       if (source) {
                         setChecked((prev) => (
                           prev.includes(source) ? prev : [source, ...prev].slice(0, COMPARE_LIMIT)
@@ -1151,16 +1361,16 @@ export function TranscriptPage(): ReactNode {
         </div>
       ) : null}
 
-      {themes.length > 0 || mode === 'compare' ? (
+      {shownThemes.length > 0 || mode === 'compare' ? (
         <section className={styles.library} aria-label={t('transcript.knowledge_title')}>
           <div className={styles.libraryHead}>
             <h2 className={styles.sheetTitle}>{t('transcript.knowledge_title')}</h2>
             <p className={styles.meta}>{t('transcript.knowledge_where')}</p>
           </div>
-          {themes.length === 0 ? <p className={styles.meta}>{t('transcript.knowledge_empty')}</p> : (
+          {shownThemes.length === 0 ? <p className={styles.meta}>{t('transcript.knowledge_empty')}</p> : (
             <>
               <div className={styles.themeGrid} role="list">
-                {themes.map((theme) => (
+                {shownThemes.map((theme) => (
                   <button
                     key={theme.id}
                     type="button"
